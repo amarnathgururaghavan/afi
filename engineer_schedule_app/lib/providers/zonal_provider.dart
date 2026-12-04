@@ -85,10 +85,24 @@ class NozzleFormState {
 
 class ZonalProvider extends ChangeNotifier {
   final ZonalService _service;
+  final bool _loadCashHistory;
   RealtimeChannel? _subscription;
 
-  ZonalProvider({ZonalService? service})
-      : _service = service ?? ZonalService() {
+  ZonalProvider({
+    ZonalService? service,
+    List<Site>? initialSites,
+    bool loadCashHistory = true,
+  })  : _service = service ?? ZonalService(),
+        _loadCashHistory = loadCashHistory,
+        _sites = initialSites ??
+            const [
+              Site(id: 'OWP', name: 'Old Washermanpet'),
+              Site(id: 'TPT', name: 'Tondiarpet'),
+              Site(id: 'WIM', name: 'Wimco Nagar'),
+            ] {
+    if (_sites.isNotEmpty) {
+      _cashSiteId = _sites.first.id;
+    }
     _initNozzles();
   }
 
@@ -96,11 +110,7 @@ class ZonalProvider extends ChangeNotifier {
   bool _isLoading = false;
   String? _error;
 
-  List<Site> _sites = [
-    const Site(id: 'OWP', name: 'Old Washermanpet'),
-    const Site(id: 'TPT', name: 'Tondiarpet'),
-    const Site(id: 'WIM', name: 'Wimco Nagar'),
-  ];
+  List<Site> _sites;
 
   List<MaintenanceComplaint> _allComplaints = [];
 
@@ -223,14 +233,16 @@ class ZonalProvider extends ChangeNotifier {
 
     try {
       final fetchedSites = await _service.fetchSites();
-      if (fetchedSites.isNotEmpty) {
+      if (fetchedSites.isNotEmpty || !_loadCashHistory) {
         _sites = fetchedSites;
-        if (!_sites.any((s) => s.id == _cashSiteId)) {
+        if (_sites.isNotEmpty && !_sites.any((s) => s.id == _cashSiteId)) {
           _cashSiteId = _sites.first.id;
         }
       }
       await loadComplaints();
-      await loadHistory();
+      if (_loadCashHistory) {
+        await loadHistory();
+      }
       _setupRealtime();
     } catch (e) {
       _error = e.toString();
@@ -243,9 +255,9 @@ class ZonalProvider extends ChangeNotifier {
   Future<void> loadSites() async {
     try {
       final fetchedSites = await _service.fetchSites();
-      if (fetchedSites.isNotEmpty) {
+      if (fetchedSites.isNotEmpty || !_loadCashHistory) {
         _sites = fetchedSites;
-        if (!_sites.any((s) => s.id == _cashSiteId)) {
+        if (_sites.isNotEmpty && !_sites.any((s) => s.id == _cashSiteId)) {
           _cashSiteId = _sites.first.id;
         }
         if (_filterSiteId != 'ALL' &&

@@ -1,21 +1,42 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/zonal_models.dart';
 
-/// Service managing API calls to Supabase for the "My Zonal" module:
-/// - Retail Outlet Sites (OWP, TPT, WIM)
+/// Service managing API calls to Supabase for "My Zonal" and "My Division" modules:
+/// - Retail Outlet / Division Sites
 /// - Maintenance Complaints
 /// - 4-Nozzle Cash Verifications & Reconciliations
 class ZonalService {
   final SupabaseClient _client;
+  final String sitesTable;
+  final String complaintsTable;
+  final String realtimeChannelName;
+  final String siteLabel;
+  final String complaintIdPrefix;
 
-  ZonalService({SupabaseClient? client})
-      : _client = client ?? Supabase.instance.client;
+  ZonalService({
+    SupabaseClient? client,
+    this.sitesTable = 'sites',
+    this.complaintsTable = 'maintenance_complaints',
+    this.realtimeChannelName = 'complaints-changes',
+    this.siteLabel = 'Zonal',
+    this.complaintIdPrefix = 'MNT',
+  }) : _client = client ?? Supabase.instance.client;
+
+  /// Creates a service instance scoped to "My Division" Supabase tables.
+  factory ZonalService.division({SupabaseClient? client}) => ZonalService(
+        client: client,
+        sitesTable: 'division_sites',
+        complaintsTable: 'division_maintenance_complaints',
+        realtimeChannelName: 'division-complaints-changes',
+        siteLabel: 'Division',
+        complaintIdPrefix: 'DIVMNT',
+      );
 
   // ─── Sites ──────────────────────────────────────────────────────────────────
 
   Future<List<Site>> fetchSites() async {
     final response = await _client
-        .from('sites')
+        .from(sitesTable)
         .select('*')
         .order('id', ascending: true);
     return (response as List)
@@ -36,12 +57,14 @@ class ZonalService {
     }
     try {
       final response = await _client
-          .from('sites')
+          .from(sitesTable)
           .insert({
             'id': cleanId,
             'name': cleanName,
             'state': state.trim().isEmpty ? 'Tamil Nadu' : state.trim(),
-            'zone': zone.trim().isEmpty ? 'TN-V' : zone.trim(),
+            'zone': zone.trim().isEmpty
+                ? (sitesTable == 'division_sites' ? 'Division' : 'TN-V')
+                : zone.trim(),
           })
           .select()
           .single();
@@ -49,17 +72,20 @@ class ZonalService {
     } catch (e) {
       if (e.toString().toLowerCase().contains('duplicate') ||
           e.toString().contains('23505')) {
-        throw Exception('Zonal site code "$cleanId" already exists');
+        throw Exception('$siteLabel site code "$cleanId" already exists');
       }
-      throw Exception('Failed to add zonal site: $e');
+      throw Exception('Failed to add ${siteLabel.toLowerCase()} site: $e');
     }
   }
 
   Future<void> deleteSite(String id) async {
     try {
-      await _client.from('sites').delete().eq('id', id.trim().toUpperCase());
+      await _client
+          .from(sitesTable)
+          .delete()
+          .eq('id', id.trim().toUpperCase());
     } catch (e) {
-      throw Exception('Failed to delete zonal site: $e');
+      throw Exception('Failed to delete ${siteLabel.toLowerCase()} site: $e');
     }
   }
 
@@ -71,7 +97,7 @@ class ZonalService {
     String? priority,
     String? status,
   }) async {
-    var query = _client.from('maintenance_complaints').select('*');
+    var query = _client.from(complaintsTable).select('*');
 
     if (siteId != null && siteId.isNotEmpty && siteId != 'ALL') {
       query = query.eq('site_id', siteId);
@@ -111,7 +137,7 @@ class ZonalService {
     }
 
     final response = await _client
-        .from('maintenance_complaints')
+        .from(complaintsTable)
         .update(updateData)
         .eq('id', id)
         .select()
@@ -133,7 +159,7 @@ class ZonalService {
     }
 
     final response = await _client
-        .from('maintenance_complaints')
+        .from(complaintsTable)
         .update(updateData)
         .eq('id', id)
         .select()
@@ -150,11 +176,11 @@ class ZonalService {
     if (!data.containsKey('id') || data['id'] == null || data['id'].toString().isEmpty) {
       final site = data['site_id'] ?? 'GEN';
       final stamp = DateTime.now().millisecondsSinceEpoch.toString().substring(7);
-      data['id'] = 'MNT-$site-$stamp';
+      data['id'] = '$complaintIdPrefix-$site-$stamp';
     }
 
     final response = await _client
-        .from('maintenance_complaints')
+        .from(complaintsTable)
         .insert(data)
         .select()
         .single();
@@ -164,16 +190,16 @@ class ZonalService {
 
   /// Deletes a maintenance complaint by ID.
   Future<void> deleteComplaint(String id) async {
-    await _client.from('maintenance_complaints').delete().eq('id', id);
+    await _client.from(complaintsTable).delete().eq('id', id);
   }
 
   /// Subscribes to realtime Postgres changes for complaints.
   RealtimeChannel subscribeToComplaints(void Function() onUpdate) {
-    final channel = _client.channel('complaints-changes');
+    final channel = _client.channel(realtimeChannelName);
     channel.onPostgresChanges(
       event: PostgresChangeEvent.all,
       schema: 'public',
-      table: 'maintenance_complaints',
+      table: complaintsTable,
       callback: (payload) {
         onUpdate();
       },

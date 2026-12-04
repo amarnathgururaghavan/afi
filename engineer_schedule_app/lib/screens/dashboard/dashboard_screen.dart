@@ -6,8 +6,10 @@ import 'package:provider/provider.dart';
 import 'package:screenshot/screenshot.dart';
 
 import 'package:engineer_schedule_app/providers/auth_provider.dart';
+import 'package:engineer_schedule_app/providers/division_provider.dart';
 import 'package:engineer_schedule_app/providers/maintenance_notes_provider.dart';
 import 'package:engineer_schedule_app/providers/schedule_provider.dart';
+import 'package:engineer_schedule_app/providers/zonal_provider.dart';
 import 'package:engineer_schedule_app/screens/dashboard/add_schedule_screen.dart';
 import 'package:engineer_schedule_app/screens/dashboard/maintenance_notes_screen.dart';
 import 'package:engineer_schedule_app/utils/constants.dart';
@@ -16,15 +18,17 @@ import 'package:engineer_schedule_app/widgets/admin_menu_view.dart';
 import 'package:engineer_schedule_app/widgets/all_schedules_view.dart';
 import 'package:engineer_schedule_app/widgets/filter_bar.dart';
 import 'package:engineer_schedule_app/widgets/monthly_view.dart';
+import 'package:engineer_schedule_app/widgets/my_division_view.dart';
 import 'package:engineer_schedule_app/widgets/my_zonal_view.dart';
 import 'package:engineer_schedule_app/widgets/weekly_view.dart';
 
-/// The 4 primary menus of the application:
+/// The primary menus of the application:
 /// - Schedule (Weekly, Monthly, All)
 /// - Maintenance Notes (Site-wise complaints & status tracking)
 /// - My Zonal (Maintenance Complaints, Cash Checking)
-/// - Admin Menu (Users, Schedule Sites, Zonal Sites)
-enum MainMenu { schedule, maintenanceNotes, myZonal, admin }
+/// - My Division (Maintenance Complaints)
+/// - Admin Menu (Users, Unified Sites)
+enum MainMenu { schedule, maintenanceNotes, myZonal, myDivision, admin }
 
 /// Sub-tabs for Menu: Schedule.
 enum ScheduleSubTab { weekly, monthly, all }
@@ -269,14 +273,39 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                 padding: const EdgeInsets.all(6),
                 icon: const Icon(Icons.refresh, size: 22),
-                tooltip: _mainMenu == MainMenu.maintenanceNotes
-                    ? 'Refresh Notes'
-                    : 'Refresh Schedules',
+                tooltip: _getRefreshTooltip(),
                 onPressed: () {
-                  if (_mainMenu == MainMenu.maintenanceNotes) {
-                    context.read<MaintenanceNotesProvider>().loadNotes();
-                  } else {
-                    if (!schedule.isLoading) _loadSchedules();
+                  switch (_mainMenu) {
+                    case MainMenu.maintenanceNotes:
+                      context.read<MaintenanceNotesProvider>().loadNotes();
+                      break;
+                    case MainMenu.schedule:
+                      if (!schedule.isLoading) _loadSchedules();
+                      break;
+                    case MainMenu.myZonal:
+                      context.read<ZonalProvider>().initialize();
+                      break;
+                    case MainMenu.myDivision:
+                      context.read<DivisionProvider>().initialize();
+                      break;
+                    case MainMenu.admin:
+                      if (_adminSubTab == 1) {
+                        context
+                            .read<ScheduleProvider>()
+                            .loadScheduleSites()
+                            .catchError((_) {});
+                        context
+                            .read<ZonalProvider>()
+                            .loadSites()
+                            .catchError((_) {});
+                        context
+                            .read<DivisionProvider>()
+                            .loadSites()
+                            .catchError((_) {});
+                      } else {
+                        if (!schedule.isLoading) _loadSchedules();
+                      }
+                      break;
                   }
                 },
               ),
@@ -332,6 +361,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  String _getRefreshTooltip() {
+    switch (_mainMenu) {
+      case MainMenu.maintenanceNotes:
+        return 'Refresh Notes';
+      case MainMenu.myZonal:
+        return 'Refresh My Zonal';
+      case MainMenu.myDivision:
+        return 'Refresh My Division';
+      case MainMenu.admin:
+        return 'Refresh Admin Data';
+      case MainMenu.schedule:
+        return 'Refresh Schedules';
+    }
+  }
+
   String _getViewTitle(bool isAdmin) {
     switch (_mainMenu) {
       case MainMenu.maintenanceNotes:
@@ -351,14 +395,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return _zonalSubTab == 0
             ? 'My Zonal • Maintenance Complaints'
             : 'My Zonal • Cash Checking';
+      case MainMenu.myDivision:
+        return 'My Division • Maintenance Complaints';
       case MainMenu.admin:
         switch (_adminSubTab) {
           case 0:
             return 'Admin Menu • Users';
           case 1:
-            return 'Admin Menu • Schedule Sites';
-          case 2:
-            return 'Admin Menu • Zonal Sites';
+            return 'Admin Menu • Sites Management';
           default:
             return 'Admin Menu • Overview';
         }
@@ -430,6 +474,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   SizedBox(height: 8),
                   Text(
                     'My Zonal is restricted to company administrators.\nPlease contact an administrator if you require access.',
+                    style: AppTextStyles.bodySmall,
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+      case MainMenu.myDivision:
+        if (auth.isAdmin) {
+          return const MyDivisionView();
+        } else {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.domain_disabled_outlined,
+                      size: 64, color: AppColors.silverDark),
+                  SizedBox(height: 16),
+                  Text(
+                    'Administrator Access Required',
+                    style: AppTextStyles.heading3,
+                  ),
+                  SizedBox(height: 8),
+                  Text(
+                    'My Division is restricted to company administrators.\nPlease contact an administrator if you require access.',
                     style: AppTextStyles.bodySmall,
                     textAlign: TextAlign.center,
                   ),
@@ -796,6 +869,44 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     child: Divider(color: AppColors.silverLight),
                   ),
 
+                  // ── MY DIVISION (COLLAPSED VIEW) ──────────────────────────
+                  const Padding(
+                    padding: EdgeInsets.only(left: 14, bottom: 4),
+                    child: Text(
+                      'MY DIVISION',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.silverDark,
+                        letterSpacing: 1.0,
+                      ),
+                    ),
+                  ),
+                  _buildDrawerExpansionTile(
+                    icon: Icons.domain_rounded,
+                    title: 'My Division',
+                    subtitle: 'Maintenance Complaints',
+                    isAnyChildSelected: _mainMenu == MainMenu.myDivision,
+                    children: [
+                      _buildDrawerSubItem(
+                        icon: Icons.build_circle_outlined,
+                        title: 'Maintenance Complaints',
+                        isSelected: _mainMenu == MainMenu.myDivision,
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          setState(() {
+                            _mainMenu = MainMenu.myDivision;
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    child: Divider(color: AppColors.silverLight),
+                  ),
+
                   // ── ADMIN MENU (COLLAPSED VIEW) ───────────────────────────
                   const Padding(
                     padding: EdgeInsets.only(left: 14, bottom: 4),
@@ -812,7 +923,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   _buildDrawerExpansionTile(
                     icon: Icons.admin_panel_settings_rounded,
                     title: 'Admin Menu',
-                    subtitle: 'Users, Schedule Sites & Zonal Sites',
+                    subtitle: 'Users & Sites (Schedule, Zonal, Division)',
                     isAnyChildSelected: _mainMenu == MainMenu.admin,
                     children: [
                       _buildDrawerSubItem(
@@ -830,7 +941,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                       _buildDrawerSubItem(
                         icon: Icons.location_city_rounded,
-                        title: 'Schedule Sites',
+                        title: 'Sites',
                         isSelected: _mainMenu == MainMenu.admin &&
                             _adminSubTab == 1,
                         onTap: () {
@@ -838,19 +949,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           setState(() {
                             _mainMenu = MainMenu.admin;
                             _adminSubTab = 1;
-                          });
-                        },
-                      ),
-                      _buildDrawerSubItem(
-                        icon: Icons.storefront_rounded,
-                        title: 'Zonal Sites',
-                        isSelected: _mainMenu == MainMenu.admin &&
-                            _adminSubTab == 2,
-                        onTap: () {
-                          Navigator.of(context).pop();
-                          setState(() {
-                            _mainMenu = MainMenu.admin;
-                            _adminSubTab = 2;
                           });
                         },
                       ),

@@ -2,15 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/zonal_models.dart';
+import '../providers/division_provider.dart';
 import '../providers/schedule_provider.dart';
 import '../providers/zonal_provider.dart';
 import '../utils/constants.dart';
 import 'user_management_view.dart';
 
-/// Admin Menu featuring 3 tabs:
+/// Admin Menu featuring 2 primary views:
 /// 1. User Management (add/delete users & reset passwords)
-/// 2. Schedule Sites (add/delete schedule locations synced to Supabase)
-/// 3. Zonal Sites (add/delete My Zonal retail outlets synced to Supabase)
+/// 2. Unified Sites Management (Schedule Sites, Zonal Sites & Division Sites)
 class AdminMenuView extends StatefulWidget {
   final int initialTabIndex;
   const AdminMenuView({super.key, this.initialTabIndex = 0});
@@ -26,29 +26,150 @@ class _AdminMenuViewState extends State<AdminMenuView> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<ScheduleProvider>().loadScheduleSites().catchError((_) {});
       context.read<ZonalProvider>().loadSites().catchError((_) {});
+      context.read<DivisionProvider>().loadSites().catchError((_) {});
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final activeIndex =
-        (widget.initialTabIndex >= 0 && widget.initialTabIndex < 3)
+        (widget.initialTabIndex >= 0 && widget.initialTabIndex < 2)
             ? widget.initialTabIndex
             : 0;
 
-    return IndexedStack(
-      index: activeIndex,
-      children: const [
-        UserManagementView(),
-        _ScheduleSitesTab(),
-        _ZonalSitesTab(),
+    return activeIndex == 0
+        ? const UserManagementView()
+        : const _UnifiedSitesTab();
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// UNIFIED SITES TAB (Schedule Sites | Zonal Sites | Division Sites)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+class _UnifiedSitesTab extends StatefulWidget {
+  const _UnifiedSitesTab();
+
+  @override
+  State<_UnifiedSitesTab> createState() => _UnifiedSitesTabState();
+}
+
+class _UnifiedSitesTabState extends State<_UnifiedSitesTab> {
+  int _selectedSiteType = 0; // 0: Schedule, 1: Zonal, 2: Division
+
+  static const _options = [
+    (
+      index: 0,
+      label: 'Schedule Sites',
+      icon: Icons.location_city_rounded,
+    ),
+    (
+      index: 1,
+      label: 'Zonal Sites',
+      icon: Icons.storefront_rounded,
+    ),
+    (
+      index: 2,
+      label: 'Division Sites',
+      icon: Icons.domain_rounded,
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        // Selector bar to switch between Schedule, Zonal, and Division Sites
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.sm + 4,
+            AppSpacing.md,
+            AppSpacing.sm + 2,
+          ),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(
+              bottom: BorderSide(color: AppColors.silverLight, width: 1),
+            ),
+          ),
+          child: Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: AppColors.surfaceSilver,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.silverLight),
+            ),
+            child: Row(
+              children: _options.map((opt) {
+                final isSelected = _selectedSiteType == opt.index;
+                return Expanded(
+                  child: Material(
+                    color: isSelected ? AppColors.primary : Colors.transparent,
+                    borderRadius: BorderRadius.circular(8),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () =>
+                          setState(() => _selectedSiteType = opt.index),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 9,
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                opt.icon,
+                                size: 16,
+                                color: isSelected
+                                    ? Colors.white
+                                    : AppColors.silverDark,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                opt.label,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: isSelected
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                  color: isSelected
+                                      ? Colors.white
+                                      : AppColors.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+        Expanded(
+          child: IndexedStack(
+            index: _selectedSiteType,
+            children: const [
+              _ScheduleSitesTab(),
+              _OutletSitesTab(isDivision: false),
+              _OutletSitesTab(isDivision: true),
+            ],
+          ),
+        ),
       ],
     );
   }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// SCHEDULE SITES MANAGEMENT TAB
+// SCHEDULE SITES SECTION
 // ═══════════════════════════════════════════════════════════════════════════════
 
 class _ScheduleSitesTab extends StatefulWidget {
@@ -359,7 +480,8 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
                     ),
                     FilledButton.icon(
                       onPressed: _showAddScheduleSiteDialog,
-                      icon: const Icon(Icons.add_location_alt_rounded, size: 16),
+                      icon:
+                          const Icon(Icons.add_location_alt_rounded, size: 16),
                       label: const Text('Add Site'),
                       style: FilledButton.styleFrom(
                         backgroundColor: AppColors.primary,
@@ -510,20 +632,41 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// ZONAL SITES MANAGEMENT TAB
+// SHARED OUTLET SITES SECTION (Zonal Sites & Division Sites)
 // ═══════════════════════════════════════════════════════════════════════════════
 
-class _ZonalSitesTab extends StatefulWidget {
-  const _ZonalSitesTab();
+class _OutletSitesTab extends StatefulWidget {
+  final bool isDivision;
+  const _OutletSitesTab({required this.isDivision});
 
   @override
-  State<_ZonalSitesTab> createState() => _ZonalSitesTabState();
+  State<_OutletSitesTab> createState() => _OutletSitesTabState();
 }
 
-class _ZonalSitesTabState extends State<_ZonalSitesTab> {
+class _OutletSitesTabState extends State<_OutletSitesTab> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   bool _isRefreshing = false;
+
+  String get _title => widget.isDivision ? 'Division Sites' : 'Zonal Sites';
+  String get _singularLabel =>
+      widget.isDivision ? 'Division Site' : 'Zonal Site';
+  String get _groupLabel => widget.isDivision ? 'Division' : 'Zone';
+  String get _defaultGroupValue => widget.isDivision ? 'Division' : 'TN-V';
+  String get _dialogSubtitle => widget.isDivision
+      ? 'New division site will appear immediately in My Division > Maintenance Complaints.'
+      : 'New outlet will appear in My Zonal (Maintenance Complaints & Cash Checking).';
+  String get _emptyLabel => widget.isDivision
+      ? 'No division sites added yet'
+      : 'No zonal sites found';
+
+  ZonalProvider _readProvider(BuildContext ctx) => widget.isDivision
+      ? ctx.read<DivisionProvider>()
+      : ctx.read<ZonalProvider>();
+
+  ZonalProvider _watchProvider(BuildContext ctx) => widget.isDivision
+      ? ctx.watch<DivisionProvider>()
+      : ctx.watch<ZonalProvider>();
 
   @override
   void dispose() {
@@ -534,12 +677,12 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
   Future<void> _refresh() async {
     setState(() => _isRefreshing = true);
     try {
-      await context.read<ZonalProvider>().loadSites();
+      await _readProvider(context).loadSites();
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Failed to refresh zonal sites: $e'),
+          content: Text('Failed to refresh ${_title.toLowerCase()}: $e'),
           backgroundColor: AppColors.error,
           behavior: SnackBarBehavior.floating,
         ),
@@ -549,11 +692,11 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
     }
   }
 
-  Future<void> _showAddZonalSiteDialog() async {
+  Future<void> _showAddSiteDialog() async {
     final formKey = GlobalKey<FormState>();
     final idController = TextEditingController();
     final nameController = TextEditingController();
-    final zoneController = TextEditingController(text: 'TN-V');
+    final groupController = TextEditingController(text: _defaultGroupValue);
     final stateController = TextEditingController(text: 'Tamil Nadu');
     bool isSubmitting = false;
     String? dialogError;
@@ -568,17 +711,19 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
                 borderRadius: BorderRadius.circular(14),
                 side: const BorderSide(color: AppColors.silverLight),
               ),
-              title: const Row(
+              title: Row(
                 children: [
                   Icon(
-                    Icons.add_business_rounded,
+                    widget.isDivision
+                        ? Icons.domain_add_rounded
+                        : Icons.add_business_rounded,
                     color: AppColors.primary,
                     size: 24,
                   ),
-                  SizedBox(width: 8),
+                  const SizedBox(width: 8),
                   Text(
-                    'Add Zonal Site',
-                    style: TextStyle(
+                    'Add $_singularLabel',
+                    style: const TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
                       color: AppColors.primary,
@@ -595,9 +740,9 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Text(
-                          'New outlet will appear in My Zonal (Maintenance Complaints & Cash Checking).',
-                          style: TextStyle(
+                        Text(
+                          _dialogSubtitle,
+                          style: const TextStyle(
                             fontSize: 12.5,
                             color: AppColors.textSecondary,
                           ),
@@ -609,7 +754,9 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
                           autofocus: true,
                           decoration: InputDecoration(
                             labelText: 'Site Code / Short ID *',
-                            hintText: 'e.g. AVD, RDH, PTL',
+                            hintText: widget.isDivision
+                                ? 'e.g. DIV1, CHN, AMB'
+                                : 'e.g. AVD, RDH, PTL',
                             prefixIcon: const Icon(Icons.tag_rounded),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
@@ -632,7 +779,9 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
                           controller: nameController,
                           textCapitalization: TextCapitalization.words,
                           decoration: InputDecoration(
-                            labelText: 'Outlet Name *',
+                            labelText: widget.isDivision
+                                ? 'Site Name *'
+                                : 'Outlet Name *',
                             hintText: 'e.g. Redhills, Avadi',
                             prefixIcon: const Icon(Icons.storefront_outlined),
                             border: OutlineInputBorder(
@@ -641,7 +790,7 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
                           ),
                           validator: (val) {
                             if (val == null || val.trim().isEmpty) {
-                              return 'Please enter outlet name';
+                              return 'Please enter site name';
                             }
                             return null;
                           },
@@ -651,12 +800,12 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
                           children: [
                             Expanded(
                               child: TextFormField(
-                                controller: zoneController,
+                                controller: groupController,
                                 textCapitalization:
                                     TextCapitalization.characters,
                                 decoration: InputDecoration(
-                                  labelText: 'Zone',
-                                  hintText: 'TN-V',
+                                  labelText: _groupLabel,
+                                  hintText: _defaultGroupValue,
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),
                                   ),
@@ -714,18 +863,18 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
                           final code = idController.text.trim().toUpperCase();
                           final name = nameController.text.trim();
                           try {
-                            await context.read<ZonalProvider>().addSite(
-                                  id: code,
-                                  name: name,
-                                  zone: zoneController.text.trim(),
-                                  state: stateController.text.trim(),
-                                );
+                            await _readProvider(context).addSite(
+                              id: code,
+                              name: name,
+                              zone: groupController.text.trim(),
+                              state: stateController.text.trim(),
+                            );
                             if (!mounted) return;
                             nav.pop();
                             messenger.showSnackBar(
                               SnackBar(
-                                content:
-                                    Text('Zonal site "$name ($code)" added!'),
+                                content: Text(
+                                    '$_singularLabel "$name ($code)" added!'),
                                 backgroundColor: AppColors.success,
                                 behavior: SnackBarBehavior.floating,
                               ),
@@ -752,7 +901,7 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
                             color: Colors.white,
                           ),
                         )
-                      : const Text('Add Zonal Site'),
+                      : Text('Add $_singularLabel'),
                 ),
               ],
             );
@@ -762,7 +911,7 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
     );
   }
 
-  Future<void> _confirmDeleteZonalSite(Site site) async {
+  Future<void> _confirmDeleteSite(Site site) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -770,16 +919,17 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
           borderRadius: BorderRadius.circular(14),
           side: const BorderSide(color: AppColors.silverLight),
         ),
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.warning_amber_rounded, color: AppColors.error, size: 24),
-            SizedBox(width: 8),
-            Text('Delete Zonal Site?'),
+            const Icon(Icons.warning_amber_rounded,
+                color: AppColors.error, size: 24),
+            const SizedBox(width: 8),
+            Text('Delete $_singularLabel?'),
           ],
         ),
         content: Text(
           'Are you sure you want to delete "${site.name} (${site.id})"?\n\n'
-          'All maintenance complaints and cash checking records linked to this outlet will also be permanently deleted.',
+          'All maintenance complaints${widget.isDivision ? '' : ' and cash checking records'} linked to this site will also be permanently deleted.',
           style: const TextStyle(height: 1.4),
         ),
         actions: [
@@ -802,11 +952,11 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
     if (confirmed != true || !mounted) return;
 
     try {
-      await context.read<ZonalProvider>().deleteSite(site.id);
+      await _readProvider(context).deleteSite(site.id);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Zonal site "${site.name} (${site.id})" deleted'),
+          content: Text('$_singularLabel "${site.name} (${site.id})" deleted'),
           backgroundColor: AppColors.success,
           behavior: SnackBarBehavior.floating,
         ),
@@ -816,7 +966,7 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Failed to delete zonal site: ${e.toString().replaceAll('Exception: ', '')}',
+            'Failed to delete ${_singularLabel.toLowerCase()}: ${e.toString().replaceAll('Exception: ', '')}',
           ),
           backgroundColor: AppColors.error,
           behavior: SnackBarBehavior.floating,
@@ -827,8 +977,8 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
 
   @override
   Widget build(BuildContext context) {
-    final zonal = context.watch<ZonalProvider>();
-    final allSites = zonal.sites;
+    final provider = _watchProvider(context);
+    final allSites = provider.sites;
     final filtered = allSites.where((s) {
       if (_searchQuery.trim().isEmpty) return true;
       final q = _searchQuery.trim().toLowerCase();
@@ -857,9 +1007,9 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
                   children: [
                     Row(
                       children: [
-                        const Text(
-                          'Zonal Sites',
-                          style: TextStyle(
+                        Text(
+                          _title,
+                          style: const TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
                             color: AppColors.primary,
@@ -877,7 +1027,7 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
                             border: Border.all(color: AppColors.silverLight),
                           ),
                           child: Text(
-                            '${filtered.length} ${allSites.length == 1 ? 'outlet' : 'outlets'}',
+                            '${filtered.length} ${allSites.length == 1 ? 'site' : 'sites'}',
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
@@ -888,9 +1038,14 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
                       ],
                     ),
                     FilledButton.icon(
-                      onPressed: _showAddZonalSiteDialog,
-                      icon: const Icon(Icons.add_business_rounded, size: 16),
-                      label: const Text('Add Zonal Site'),
+                      onPressed: _showAddSiteDialog,
+                      icon: Icon(
+                        widget.isDivision
+                            ? Icons.domain_add_rounded
+                            : Icons.add_business_rounded,
+                        size: 16,
+                      ),
+                      label: Text('Add $_singularLabel'),
                       style: FilledButton.styleFrom(
                         backgroundColor: AppColors.primary,
                         foregroundColor: Colors.white,
@@ -914,7 +1069,8 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
                     onChanged: (val) => setState(() => _searchQuery = val),
                     style: const TextStyle(fontSize: 13),
                     decoration: InputDecoration(
-                      hintText: 'Search by outlet code, name, or zone...',
+                      hintText:
+                          'Search by site code, name, or ${_groupLabel.toLowerCase()}...',
                       hintStyle: const TextStyle(
                         fontSize: 13,
                         color: AppColors.silverMuted,
@@ -963,11 +1119,11 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
                     color: AppColors.primary,
                     child: filtered.isEmpty
                         ? ListView(
-                            children: const [
-                              SizedBox(height: 80),
+                            children: [
+                              const SizedBox(height: 80),
                               Center(
                                 child: Text(
-                                  'No zonal sites found',
+                                  _emptyLabel,
                                   style: AppTextStyles.bodyMedium,
                                 ),
                               ),
@@ -1017,7 +1173,7 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
                                     ),
                                   ),
                                   subtitle: Text(
-                                    'Zone: ${site.zone} • ${site.state}',
+                                    '$_groupLabel: ${site.zone} • ${site.state}',
                                     style: const TextStyle(
                                       fontSize: 12,
                                       color: AppColors.textSecondary,
@@ -1029,9 +1185,8 @@ class _ZonalSitesTabState extends State<_ZonalSitesTab> {
                                       color: AppColors.error,
                                       size: 20,
                                     ),
-                                    tooltip: 'Delete Zonal Site',
-                                    onPressed: () =>
-                                        _confirmDeleteZonalSite(site),
+                                    tooltip: 'Delete $_singularLabel',
+                                    onPressed: () => _confirmDeleteSite(site),
                                   ),
                                 ),
                               );
