@@ -306,8 +306,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
           drawer: _buildDrawer(context, auth),
           body: _buildBodyContent(auth, schedule),
 
-          // Floating Action Button: Add Schedule (shown for both Engineers and Admins in Schedule menu)
-          floatingActionButton: _mainMenu == MainMenu.schedule
+          // Floating Action Button: Add Schedule (shown ONLY in Schedule > All Schedules / My Schedules)
+          floatingActionButton: (_mainMenu == MainMenu.schedule &&
+                  _scheduleSubTab == ScheduleSubTab.all)
               ? FloatingActionButton.extended(
                   heroTag: 'fab_add_schedule_action',
                   onPressed: () async {
@@ -892,13 +893,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required VoidCallback onTap,
     String? badgeText,
   }) {
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 2),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Material(
         color: isSelected ? AppColors.forestMint : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
-      ),
-      child: ListTile(
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
         shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10)),
         leading: Icon(
@@ -955,6 +956,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 color: AppColors.primary, size: 18)
             : null,
         onTap: onTap,
+        ),
       ),
     );
   }
@@ -966,15 +968,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required bool isAnyChildSelected,
     required List<Widget> children,
   }) {
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 2),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Material(
         color: isAnyChildSelected
             ? AppColors.forestMint.withValues(alpha: 0.35)
             : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
-      ),
-      child: Theme(
+        clipBehavior: Clip.antiAlias,
+        child: Theme(
         data: Theme.of(context).copyWith(
           dividerColor: Colors.transparent,
           splashColor: Colors.transparent,
@@ -1016,6 +1018,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           shape: const Border(),
           collapsedShape: const Border(),
           children: children,
+          ),
         ),
       ),
     );
@@ -1027,13 +1030,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required bool isSelected,
     required VoidCallback onTap,
   }) {
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 2),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Material(
         color: isSelected ? AppColors.primary : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
-      ),
-      child: ListTile(
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
         dense: true,
         visualDensity: const VisualDensity(horizontal: -2, vertical: -2),
         contentPadding:
@@ -1055,6 +1058,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ? const Icon(Icons.check_rounded, color: Colors.white, size: 16)
             : null,
         onTap: onTap,
+        ),
       ),
     );
   }

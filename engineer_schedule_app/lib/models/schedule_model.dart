@@ -15,6 +15,9 @@ class ScheduleModel {
     this.createdAt,
   });
 
+  /// Whether this schedule entry represents a Leave day.
+  bool get isLeave => siteName.trim().toUpperCase() == 'LEAVE';
+
   /// Formats [scheduleDate] as an ISO-8601 date string (`YYYY-MM-DD`).
   String get formattedIsoDate {
     final y = scheduleDate.year.toString().padLeft(4, '0');

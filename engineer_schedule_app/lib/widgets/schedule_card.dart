@@ -124,21 +124,29 @@ class ScheduleCard extends StatelessWidget {
                           ),
                           const SizedBox(height: 4),
 
-                          // Site name with location icon
+                          // Site name with location icon (or leave icon)
                           Row(
                             children: [
                               Icon(
-                                Icons.location_on_outlined,
+                                schedule.isLeave
+                                    ? Icons.event_busy_rounded
+                                    : Icons.location_on_outlined,
                                 size: 14,
-                                color: colorScheme.onSurfaceVariant,
+                                color: schedule.isLeave
+                                    ? AppColors.error
+                                    : colorScheme.onSurfaceVariant,
                               ),
                               const SizedBox(width: 4),
                               Expanded(
                                 child: Text(
                                   schedule.siteName,
                                   style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colorScheme.onSurfaceVariant,
-                                    fontWeight: FontWeight.w500,
+                                    color: schedule.isLeave
+                                        ? AppColors.error
+                                        : colorScheme.onSurfaceVariant,
+                                    fontWeight: schedule.isLeave
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,

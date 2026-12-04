@@ -553,7 +553,7 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                   AppSpacing.md,
                   AppSpacing.md,
                   AppSpacing.md,
-                  100,
+                  140,
                 ),
                 child: Center(
                   child: ConstrainedBox(
@@ -772,10 +772,14 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                                       Row(
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          const Icon(
-                                            Icons.local_gas_station_rounded,
+                                          Icon(
+                                            schedule.isLeave
+                                                ? Icons.event_busy_rounded
+                                                : Icons.local_gas_station_rounded,
                                             size: 16,
-                                            color: AppColors.accentOrange,
+                                            color: schedule.isLeave
+                                                ? AppColors.error
+                                                : AppColors.accentOrange,
                                           ),
                                           const SizedBox(width: 6),
                                           ConstrainedBox(
@@ -784,10 +788,12 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                                             ),
                                             child: Text(
                                               schedule.siteName.toUpperCase(),
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                 fontSize: 13,
                                                 fontWeight: FontWeight.w700,
-                                                color: AppColors.textPrimary,
+                                                color: schedule.isLeave
+                                                    ? AppColors.error
+                                                    : AppColors.textPrimary,
                                                 letterSpacing: 0.3,
                                               ),
                                               overflow: TextOverflow.ellipsis,
@@ -848,11 +854,11 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
               ),
             ),
 
-            // Quick Scroll Controls (Scroll to Top / Bottom) for fast navigation on web
+            // Quick Scroll Controls (Scroll to Top / Bottom) positioned above the Add Schedule FAB
             if (schedules.length > 5)
               Positioned(
-                right: 20,
-                bottom: 24,
+                right: 16,
+                bottom: 88,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [

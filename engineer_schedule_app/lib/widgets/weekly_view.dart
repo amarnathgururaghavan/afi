@@ -463,14 +463,9 @@ class _WeeklyViewState extends State<WeeklyView> {
     List<ScheduleModel> schedules,
     DateTime today,
   ) {
-    // Filter out OFF and empty schedules per user requirement:
-    // "need to not show off / empty schedule in weeky"
+    // Show all entered schedules (including LEAVE); hide only unentered / empty rows.
     final activeSchedules = schedules.where((s) {
-      final site = s.siteName.trim();
-      return site.isNotEmpty &&
-          site.toUpperCase() != 'OFF' &&
-          site.toUpperCase() != 'LEAVE' &&
-          site.toUpperCase() != 'HOLIDAY';
+      return s.siteName.trim().isNotEmpty;
     }).toList()
       ..sort((a, b) => a.scheduleDate.compareTo(b.scheduleDate));
 
@@ -614,6 +609,7 @@ class _WeeklyViewState extends State<WeeklyView> {
             final day = schedule.scheduleDate;
             final dateText = DateFormat('dd-MM-yyyy, EEE').format(day);
             final siteName = schedule.siteName.trim().toUpperCase();
+            final isLeave = schedule.isLeave;
             final isToday = day.year == today.year &&
                 day.month == today.month &&
                 day.day == today.day;
@@ -683,24 +679,30 @@ class _WeeklyViewState extends State<WeeklyView> {
                         ),
                         child: Row(
                           children: [
-                            // Grey Fuel Pump / Site Icon
-                            const Icon(
-                              Icons.local_gas_station_rounded,
+                            // Site Icon (or Leave icon when LEAVE is entered)
+                            Icon(
+                              isLeave
+                                  ? Icons.event_busy_rounded
+                                  : Icons.local_gas_station_rounded,
                               size: 18,
-                              color: Color(0xFF546E7A),
+                              color: isLeave
+                                  ? AppColors.error
+                                  : const Color(0xFF546E7A),
                             ),
                             const SizedBox(width: 6),
-                            // Site text in uppercase bold warm ochre/orange
+                            // Site text in uppercase bold warm ochre/orange (or red for LEAVE)
                             Expanded(
                               child: FittedBox(
                                 fit: BoxFit.scaleDown,
                                 alignment: Alignment.centerLeft,
                                 child: Text(
                                   siteName,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.w700,
-                                    color: Color(0xFFD97706),
+                                    color: isLeave
+                                        ? AppColors.error
+                                        : const Color(0xFFD97706),
                                     letterSpacing: 0.3,
                                   ),
                                 ),
