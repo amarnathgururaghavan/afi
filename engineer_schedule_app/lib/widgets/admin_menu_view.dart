@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../models/zonal_models.dart';
+import '../models/managed_site_model.dart';
 import '../providers/division_provider.dart';
+import '../providers/managed_sites_provider.dart';
 import '../providers/schedule_provider.dart';
 import '../providers/zonal_provider.dart';
 import '../utils/constants.dart';
@@ -10,7 +11,7 @@ import 'user_management_view.dart';
 
 /// Admin Menu featuring 2 primary views:
 /// 1. User Management (add/delete users & reset passwords)
-/// 2. Unified Sites Management (Schedule Sites, Zonal Sites & Division Sites)
+/// 2. Unified Sites Management with per-site multi-select toggles (Schedule, Zonal, Division)
 class AdminMenuView extends StatelessWidget {
   final int initialTabIndex;
   const AdminMenuView({super.key, this.initialTabIndex = 0});
@@ -22,160 +23,37 @@ class AdminMenuView extends StatelessWidget {
 
     return activeIndex == 0
         ? const UserManagementView()
-        : const _UnifiedSitesTab();
+        : const _UnifiedSitesView();
   }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// UNIFIED SITES TAB (Schedule Sites | Zonal Sites | Division Sites)
+// UNIFIED SITES MANAGEMENT (NO SUB-TABS — MULTI-SELECT SCHEDULE / ZONAL / DIVISION)
 // ═══════════════════════════════════════════════════════════════════════════════
 
-class _UnifiedSitesTab extends StatefulWidget {
-  const _UnifiedSitesTab();
+class _UnifiedSitesView extends StatefulWidget {
+  const _UnifiedSitesView();
 
   @override
-  State<_UnifiedSitesTab> createState() => _UnifiedSitesTabState();
+  State<_UnifiedSitesView> createState() => _UnifiedSitesViewState();
 }
 
-class _UnifiedSitesTabState extends State<_UnifiedSitesTab> {
-  int _selectedSiteType = 0; // 0: Schedule, 1: Zonal, 2: Division
+class _UnifiedSitesViewState extends State<_UnifiedSitesView> {
+  final TextEditingController _searchController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
+    final provider = context.read<ManagedSitesProvider>();
+    _searchController.text = provider.searchQuery;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<ScheduleProvider>().loadScheduleSites().catchError((_) {});
-      context.read<ZonalProvider>().loadSites().catchError((_) {});
-      context.read<DivisionProvider>().loadSites().catchError((_) {});
+      if (!mounted) return;
+      context
+          .read<ManagedSitesProvider>()
+          .loadSites(silent: provider.hasLoaded)
+          .catchError((_) {});
     });
   }
-
-  static const _options = [
-    (
-      index: 0,
-      label: 'Schedule Sites',
-      icon: Icons.location_city_rounded,
-    ),
-    (
-      index: 1,
-      label: 'Zonal Sites',
-      icon: Icons.storefront_rounded,
-    ),
-    (
-      index: 2,
-      label: 'Division Sites',
-      icon: Icons.domain_rounded,
-    ),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        // Selector bar to switch between Schedule, Zonal, and Division Sites
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md,
-            AppSpacing.sm + 4,
-            AppSpacing.md,
-            AppSpacing.sm + 2,
-          ),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            border: Border(
-              bottom: BorderSide(color: AppColors.silverLight, width: 1),
-            ),
-          ),
-          child: Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: AppColors.surfaceSilver,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.silverLight),
-            ),
-            child: Row(
-              children: _options.map((opt) {
-                final isSelected = _selectedSiteType == opt.index;
-                return Expanded(
-                  child: Material(
-                    color: isSelected ? AppColors.primary : Colors.transparent,
-                    borderRadius: BorderRadius.circular(8),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: () =>
-                          setState(() => _selectedSiteType = opt.index),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 9,
-                        ),
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                opt.icon,
-                                size: 16,
-                                color: isSelected
-                                    ? Colors.white
-                                    : AppColors.silverDark,
-                              ),
-                              const SizedBox(width: 5),
-                              Text(
-                                opt.label,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: isSelected
-                                      ? FontWeight.w700
-                                      : FontWeight.w600,
-                                  color: isSelected
-                                      ? Colors.white
-                                      : AppColors.textPrimary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-        ),
-        Expanded(
-          child: IndexedStack(
-            index: _selectedSiteType,
-            children: const [
-              _ScheduleSitesTab(),
-              _OutletSitesTab(isDivision: false),
-              _OutletSitesTab(isDivision: true),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// SCHEDULE SITES SECTION
-// ═══════════════════════════════════════════════════════════════════════════════
-
-class _ScheduleSitesTab extends StatefulWidget {
-  const _ScheduleSitesTab();
-
-  @override
-  State<_ScheduleSitesTab> createState() => _ScheduleSitesTabState();
-}
-
-class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
-  final TextEditingController _searchController = TextEditingController();
-  String _searchQuery = '';
-  bool _isRefreshing = false;
 
   @override
   void dispose() {
@@ -184,26 +62,95 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
   }
 
   Future<void> _refresh() async {
-    setState(() => _isRefreshing = true);
     try {
-      await context.read<ScheduleProvider>().loadScheduleSites();
+      await Future.wait([
+        context.read<ManagedSitesProvider>().loadSites(),
+        _syncDownstreamProviders(),
+      ]);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Failed to refresh schedule sites: $e'),
+          content: Text('Failed to refresh sites: $e'),
           backgroundColor: AppColors.error,
           behavior: SnackBarBehavior.floating,
         ),
       );
-    } finally {
-      if (mounted) setState(() => _isRefreshing = false);
     }
   }
 
-  Future<void> _showAddScheduleSiteDialog() async {
+  Future<void> _syncDownstreamProviders({
+    bool schedule = true,
+    bool zonal = true,
+    bool division = true,
+  }) async {
+    final futures = <Future<void>>[];
+    if (schedule) {
+      futures.add(
+        context.read<ScheduleProvider>().loadScheduleSites().catchError((_) {}),
+      );
+    }
+    if (zonal) {
+      futures.add(
+        context.read<ZonalProvider>().loadSites().catchError((_) {}),
+      );
+    }
+    if (division) {
+      futures.add(
+        context.read<DivisionProvider>().loadSites().catchError((_) {}),
+      );
+    }
+    if (futures.isNotEmpty) {
+      await Future.wait(futures);
+    }
+  }
+
+  Future<void> _toggleModule(
+    ManagedSite site, {
+    bool? isSchedule,
+    bool? isZonal,
+    bool? isDivision,
+  }) async {
+    final managed = context.read<ManagedSitesProvider>();
+    try {
+      await managed.toggleModule(
+        site,
+        isSchedule: isSchedule,
+        isZonal: isZonal,
+        isDivision: isDivision,
+      );
+      if (!mounted) return;
+      await _syncDownstreamProviders(
+        schedule: isSchedule != null,
+        zonal: isZonal != null,
+        division: isDivision != null,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Failed to update site option: ${e.toString().replaceAll('Exception: ', '')}',
+          ),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _showSiteDialog({ManagedSite? site}) async {
+    final isEditing = site != null;
     final formKey = GlobalKey<FormState>();
-    final nameController = TextEditingController();
+    final nameCtrl = TextEditingController(text: site?.name ?? '');
+    final codeCtrl = TextEditingController(text: site?.siteCode ?? '');
+    final zoneCtrl = TextEditingController(text: site?.zone ?? 'TN-V');
+    final stateCtrl = TextEditingController(text: site?.state ?? 'Tamil Nadu');
+
+    bool codeManuallyEdited = isEditing;
+    bool selSchedule = site?.isSchedule ?? true;
+    bool selZonal = site?.isZonal ?? false;
+    bool selDivision = site?.isDivision ?? false;
     bool isSubmitting = false;
     String? dialogError;
 
@@ -217,17 +164,19 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
                 borderRadius: BorderRadius.circular(14),
                 side: const BorderSide(color: AppColors.silverLight),
               ),
-              title: const Row(
+              title: Row(
                 children: [
                   Icon(
-                    Icons.add_location_alt_rounded,
+                    isEditing
+                        ? Icons.edit_location_alt_rounded
+                        : Icons.add_location_alt_rounded,
                     color: AppColors.primary,
                     size: 24,
                   ),
-                  SizedBox(width: 8),
+                  const SizedBox(width: 8),
                   Text(
-                    'Add Schedule Site',
-                    style: TextStyle(
+                    isEditing ? 'Edit Site' : 'Add Site',
+                    style: const TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
                       color: AppColors.primary,
@@ -236,58 +185,175 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
                 ],
               ),
               content: SizedBox(
-                width: 400,
-                child: Form(
-                  key: formKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Text(
-                        'New site will appear immediately in the Schedule dropdown and filters.',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: nameController,
-                        textCapitalization: TextCapitalization.characters,
-                        autofocus: true,
-                        decoration: InputDecoration(
-                          labelText: 'Site Name *',
-                          hintText: 'e.g. REDHILLS, ISUZU',
-                          prefixIcon: const Icon(Icons.location_on_outlined),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                        validator: (val) {
-                          if (val == null || val.trim().isEmpty) {
-                            return 'Please enter a site name';
-                          }
-                          return null;
-                        },
-                      ),
-                      if (dialogError != null) ...[
-                        const SizedBox(height: 10),
+                width: 440,
+                child: SingleChildScrollView(
+                  child: Form(
+                    key: formKey,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                         Text(
-                          dialogError!,
+                          isEditing
+                              ? 'Update site details and select which modules this site belongs to.'
+                              : 'Add a site and select one or more modules (Schedule, Zonal, Division).',
                           style: const TextStyle(
-                            color: AppColors.error,
                             fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
+                            color: AppColors.textSecondary,
                           ),
                         ),
+                        const SizedBox(height: 14),
+                        TextFormField(
+                          controller: nameCtrl,
+                          textCapitalization: TextCapitalization.words,
+                          autofocus: !isEditing,
+                          decoration: InputDecoration(
+                            labelText: 'Site Name *',
+                            hintText: 'e.g. Redhills, Old Washermanpet',
+                            prefixIcon: const Icon(Icons.location_on_outlined),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          onChanged: (val) {
+                            if (!codeManuallyEdited) {
+                              codeCtrl.text = ManagedSite.suggestCode(val);
+                            }
+                          },
+                          validator: (val) {
+                            if (val == null || val.trim().isEmpty) {
+                              return 'Please enter site name';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: codeCtrl,
+                          enabled: !isEditing,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: InputDecoration(
+                            labelText: 'Site Code / Short ID *',
+                            hintText: 'e.g. OWP, RDH, AVD',
+                            prefixIcon: const Icon(Icons.tag_rounded),
+                            filled: isEditing,
+                            fillColor:
+                                isEditing ? AppColors.surfaceSilver : null,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          onChanged: (_) => codeManuallyEdited = true,
+                          validator: (val) {
+                            final v = val?.trim() ?? '';
+                            if (v.isEmpty) return 'Please enter a site code';
+                            if (v.length > 12) {
+                              return 'Keep code under 12 characters';
+                            }
+                            if (v.contains(' ')) {
+                              return 'Code cannot contain spaces';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: zoneCtrl,
+                                decoration: InputDecoration(
+                                  labelText: 'Zone / Division',
+                                  hintText: 'TN-V / Division - I',
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextFormField(
+                                controller: stateCtrl,
+                                textCapitalization: TextCapitalization.words,
+                                decoration: InputDecoration(
+                                  labelText: 'State',
+                                  hintText: 'Tamil Nadu',
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        const Text(
+                          'ENABLE IN MODULES (MULTI-SELECT)',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.silverDark,
+                            letterSpacing: 0.7,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _ModuleToggleButton(
+                                label: 'Schedule',
+                                icon: Icons.calendar_today_rounded,
+                                selected: selSchedule,
+                                activeColor: AppColors.primary,
+                                onTap: () => setModalState(
+                                    () => selSchedule = !selSchedule),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _ModuleToggleButton(
+                                label: 'Zonal',
+                                icon: Icons.storefront_rounded,
+                                selected: selZonal,
+                                activeColor: const Color(0xFFD97706),
+                                onTap: () =>
+                                    setModalState(() => selZonal = !selZonal),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _ModuleToggleButton(
+                                label: 'Division',
+                                icon: Icons.domain_rounded,
+                                selected: selDivision,
+                                activeColor: const Color(0xFF0F766E),
+                                onTap: () => setModalState(
+                                    () => selDivision = !selDivision),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (dialogError != null) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            dialogError!,
+                            style: const TextStyle(
+                              color: AppColors.error,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
               actions: [
                 TextButton(
-                  onPressed: isSubmitting ? null : () => Navigator.of(ctx).pop(),
+                  onPressed:
+                      isSubmitting ? null : () => Navigator.of(ctx).pop(),
                   child: const Text('Cancel'),
                 ),
                 FilledButton(
@@ -295,24 +361,54 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
                       ? null
                       : () async {
                           if (!formKey.currentState!.validate()) return;
+                          if (!selSchedule && !selZonal && !selDivision) {
+                            setModalState(() {
+                              dialogError =
+                                  'Select at least one module (Schedule, Zonal, or Division).';
+                            });
+                            return;
+                          }
                           setModalState(() {
                             isSubmitting = true;
                             dialogError = null;
                           });
+
                           final nav = Navigator.of(ctx);
                           final messenger = ScaffoldMessenger.of(context);
-                          final siteName =
-                              nameController.text.trim().toUpperCase();
+                          final managed = context.read<ManagedSitesProvider>();
+                          final code = codeCtrl.text.trim().toUpperCase();
+                          final name = nameCtrl.text.trim();
+
                           try {
-                            await context
-                                .read<ScheduleProvider>()
-                                .addScheduleSite(siteName);
+                            if (isEditing) {
+                              await managed.editSiteDetails(
+                                site: site,
+                                name: name,
+                                zone: zoneCtrl.text.trim(),
+                                state: stateCtrl.text.trim(),
+                                isSchedule: selSchedule,
+                                isZonal: selZonal,
+                                isDivision: selDivision,
+                              );
+                            } else {
+                              await managed.addSite(
+                                siteCode: code,
+                                name: name,
+                                zone: zoneCtrl.text.trim(),
+                                state: stateCtrl.text.trim(),
+                                isSchedule: selSchedule,
+                                isZonal: selZonal,
+                                isDivision: selDivision,
+                              );
+                            }
                             if (!mounted) return;
+                            await _syncDownstreamProviders();
                             nav.pop();
                             messenger.showSnackBar(
                               SnackBar(
-                                content:
-                                    Text('Schedule site "$siteName" added!'),
+                                content: Text(isEditing
+                                    ? 'Site "$name ($code)" updated!'
+                                    : 'Site "$name ($code)" added!'),
                                 backgroundColor: AppColors.success,
                                 behavior: SnackBarBehavior.floating,
                               ),
@@ -320,9 +416,8 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
                           } catch (e) {
                             setModalState(() {
                               isSubmitting = false;
-                              dialogError = e
-                                  .toString()
-                                  .replaceAll('Exception: ', '');
+                              dialogError =
+                                  e.toString().replaceAll('Exception: ', '');
                             });
                           }
                         },
@@ -339,7 +434,7 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
                             color: Colors.white,
                           ),
                         )
-                      : const Text('Add Site'),
+                      : Text(isEditing ? 'Save Site' : 'Add Site'),
                 ),
               ],
             );
@@ -349,7 +444,7 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
     );
   }
 
-  Future<void> _confirmDeleteSite(String siteName) async {
+  Future<void> _confirmDeleteSite(ManagedSite site) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -361,12 +456,12 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
           children: [
             Icon(Icons.warning_amber_rounded, color: AppColors.error, size: 24),
             SizedBox(width: 8),
-            Text('Delete Schedule Site?'),
+            Text('Delete Site?'),
           ],
         ),
         content: Text(
-          'Remove "$siteName" from the schedule site dropdown?\n\n'
-          'Existing schedules using this site name will remain intact.',
+          'Permanently delete "${site.name} (${site.siteCode})"?\n\n'
+          'Tip: To only hide this site from Schedule, Zonal, or Division without losing complaint/cash history, unselect its toggle button instead.',
           style: const TextStyle(height: 1.4),
         ),
         actions: [
@@ -389,11 +484,13 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
     if (confirmed != true || !mounted) return;
 
     try {
-      await context.read<ScheduleProvider>().deleteScheduleSite(siteName);
+      await context.read<ManagedSitesProvider>().deleteSite(site.id);
+      if (!mounted) return;
+      await _syncDownstreamProviders();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Schedule site "$siteName" removed'),
+          content: Text('Site "${site.name} (${site.siteCode})" deleted'),
           backgroundColor: AppColors.success,
           behavior: SnackBarBehavior.floating,
         ),
@@ -414,12 +511,9 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
 
   @override
   Widget build(BuildContext context) {
-    final scheduleProvider = context.watch<ScheduleProvider>();
-    final allSites = scheduleProvider.scheduleSites;
-    final filtered = allSites.where((site) {
-      if (_searchQuery.trim().isEmpty) return true;
-      return site.toLowerCase().contains(_searchQuery.trim().toLowerCase());
-    }).toList();
+    final provider = context.watch<ManagedSitesProvider>();
+    final filtered = provider.filteredSites;
+    final total = provider.sites.length;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -442,7 +536,7 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
                     Row(
                       children: [
                         const Text(
-                          'Schedule Sites',
+                          'Sites',
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
@@ -461,7 +555,7 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
                             border: Border.all(color: AppColors.silverLight),
                           ),
                           child: Text(
-                            '${filtered.length} ${allSites.length == 1 ? 'site' : 'sites'}',
+                            '${filtered.length} ${total == 1 ? 'site' : 'sites'}',
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
@@ -472,7 +566,7 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
                       ],
                     ),
                     FilledButton.icon(
-                      onPressed: _showAddScheduleSiteDialog,
+                      onPressed: () => _showSiteDialog(),
                       icon:
                           const Icon(Icons.add_location_alt_rounded, size: 16),
                       label: const Text('Add Site'),
@@ -496,10 +590,10 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
                   height: 40,
                   child: TextField(
                     controller: _searchController,
-                    onChanged: (val) => setState(() => _searchQuery = val),
+                    onChanged: provider.setSearchQuery,
                     style: const TextStyle(fontSize: 13),
                     decoration: InputDecoration(
-                      hintText: 'Search schedule sites...',
+                      hintText: 'Search by site name, code, or zone...',
                       hintStyle: const TextStyle(
                         fontSize: 13,
                         color: AppColors.silverMuted,
@@ -509,12 +603,12 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
                         size: 18,
                         color: AppColors.silverDark,
                       ),
-                      suffixIcon: _searchQuery.isNotEmpty
+                      suffixIcon: provider.searchQuery.isNotEmpty
                           ? IconButton(
                               icon: const Icon(Icons.close, size: 16),
                               onPressed: () {
                                 _searchController.clear();
-                                setState(() => _searchQuery = '');
+                                provider.setSearchQuery('');
                               },
                             )
                           : null,
@@ -541,7 +635,7 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
             ),
           ),
           Expanded(
-            child: _isRefreshing && filtered.isEmpty
+            child: provider.isLoading && filtered.isEmpty
                 ? const Center(child: CircularProgressIndicator())
                 : RefreshIndicator(
                     onRefresh: _refresh,
@@ -552,7 +646,7 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
                               SizedBox(height: 80),
                               Center(
                                 child: Text(
-                                  'No schedule sites found',
+                                  'No sites found',
                                   style: AppTextStyles.bodyMedium,
                                 ),
                               ),
@@ -562,58 +656,12 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
                             padding: const EdgeInsets.all(AppSpacing.md),
                             itemCount: filtered.length,
                             separatorBuilder: (_, __) =>
-                                const SizedBox(height: 8),
+                                const SizedBox(height: 10),
                             itemBuilder: (context, index) {
                               final site = filtered[index];
-                              return Container(
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: AppColors.silverLight,
-                                  ),
-                                ),
-                                child: ListTile(
-                                  dense: true,
-                                  leading: Container(
-                                    width: 36,
-                                    height: 36,
-                                    decoration: BoxDecoration(
-                                      color: AppColors.forestMint,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: const Icon(
-                                      Icons.location_on_rounded,
-                                      color: AppColors.primary,
-                                      size: 20,
-                                    ),
-                                  ),
-                                  title: Text(
-                                    site,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 14,
-                                      color: AppColors.textPrimary,
-                                    ),
-                                  ),
-                                  subtitle: const Text(
-                                    'Schedule Dropdown Location',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                  trailing: IconButton(
-                                    icon: const Icon(
-                                      Icons.delete_outline_rounded,
-                                      color: AppColors.error,
-                                      size: 20,
-                                    ),
-                                    tooltip: 'Delete Site',
-                                    onPressed: () => _confirmDeleteSite(site),
-                                  ),
-                                ),
-                              );
+                              final isUpdating =
+                                  provider.isUpdatingSite(site.id);
+                              return _buildSiteCard(site, isUpdating);
                             },
                           ),
                   ),
@@ -622,572 +670,209 @@ class _ScheduleSitesTabState extends State<_ScheduleSitesTab> {
       ),
     );
   }
-}
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// SHARED OUTLET SITES SECTION (Zonal Sites & Division Sites)
-// ═══════════════════════════════════════════════════════════════════════════════
-
-class _OutletSitesTab extends StatefulWidget {
-  final bool isDivision;
-  const _OutletSitesTab({required this.isDivision});
-
-  @override
-  State<_OutletSitesTab> createState() => _OutletSitesTabState();
-}
-
-class _OutletSitesTabState extends State<_OutletSitesTab> {
-  final TextEditingController _searchController = TextEditingController();
-  String _searchQuery = '';
-  bool _isRefreshing = false;
-
-  String get _title => widget.isDivision ? 'Division Sites' : 'Zonal Sites';
-  String get _singularLabel =>
-      widget.isDivision ? 'Division Site' : 'Zonal Site';
-  String get _groupLabel => widget.isDivision ? 'Division' : 'Zone';
-  String get _defaultGroupValue => widget.isDivision ? 'Division' : 'TN-V';
-  String get _dialogSubtitle => widget.isDivision
-      ? 'New division site will appear immediately in My Division > Maintenance Complaints.'
-      : 'New outlet will appear in My Zonal (Maintenance Complaints & Cash Checking).';
-  String get _emptyLabel => widget.isDivision
-      ? 'No division sites added yet'
-      : 'No zonal sites found';
-
-  ZonalProvider _readProvider(BuildContext ctx) => widget.isDivision
-      ? ctx.read<DivisionProvider>()
-      : ctx.read<ZonalProvider>();
-
-  ZonalProvider _watchProvider(BuildContext ctx) => widget.isDivision
-      ? ctx.watch<DivisionProvider>()
-      : ctx.watch<ZonalProvider>();
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _refresh() async {
-    setState(() => _isRefreshing = true);
-    try {
-      await _readProvider(context).loadSites();
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Failed to refresh ${_title.toLowerCase()}: $e'),
-          backgroundColor: AppColors.error,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } finally {
-      if (mounted) setState(() => _isRefreshing = false);
-    }
-  }
-
-  Future<void> _showAddSiteDialog() async {
-    final formKey = GlobalKey<FormState>();
-    final idController = TextEditingController();
-    final nameController = TextEditingController();
-    final groupController = TextEditingController(text: _defaultGroupValue);
-    final stateController = TextEditingController(text: 'Tamil Nadu');
-    bool isSubmitting = false;
-    String? dialogError;
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (dialogContext, setModalState) {
-            return AlertDialog(
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: const BorderSide(color: AppColors.silverLight),
-              ),
-              title: Row(
-                children: [
-                  Icon(
-                    widget.isDivision
-                        ? Icons.domain_add_rounded
-                        : Icons.add_business_rounded,
-                    color: AppColors.primary,
-                    size: 24,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Add $_singularLabel',
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primary,
-                    ),
-                  ),
-                ],
-              ),
-              content: SizedBox(
-                width: 420,
-                child: SingleChildScrollView(
-                  child: Form(
-                    key: formKey,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          _dialogSubtitle,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        TextFormField(
-                          controller: idController,
-                          textCapitalization: TextCapitalization.characters,
-                          autofocus: true,
-                          decoration: InputDecoration(
-                            labelText: 'Site Code / Short ID *',
-                            hintText: widget.isDivision
-                                ? 'e.g. DIV1, CHN, AMB'
-                                : 'e.g. AVD, RDH, PTL',
-                            prefixIcon: const Icon(Icons.tag_rounded),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                          validator: (val) {
-                            final v = val?.trim() ?? '';
-                            if (v.isEmpty) return 'Please enter a site code';
-                            if (v.length > 12) {
-                              return 'Keep code under 12 characters';
-                            }
-                            if (v.contains(' ')) {
-                              return 'Code cannot contain spaces';
-                            }
-                            return null;
-                          },
-                        ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: nameController,
-                          textCapitalization: TextCapitalization.words,
-                          decoration: InputDecoration(
-                            labelText: widget.isDivision
-                                ? 'Site Name *'
-                                : 'Outlet Name *',
-                            hintText: 'e.g. Redhills, Avadi',
-                            prefixIcon: const Icon(Icons.storefront_outlined),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                          validator: (val) {
-                            if (val == null || val.trim().isEmpty) {
-                              return 'Please enter site name';
-                            }
-                            return null;
-                          },
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextFormField(
-                                controller: groupController,
-                                textCapitalization:
-                                    TextCapitalization.characters,
-                                decoration: InputDecoration(
-                                  labelText: _groupLabel,
-                                  hintText: _defaultGroupValue,
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: TextFormField(
-                                controller: stateController,
-                                textCapitalization: TextCapitalization.words,
-                                decoration: InputDecoration(
-                                  labelText: 'State',
-                                  hintText: 'Tamil Nadu',
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (dialogError != null) ...[
-                          const SizedBox(height: 10),
-                          Text(
-                            dialogError!,
-                            style: const TextStyle(
-                              color: AppColors.error,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: isSubmitting ? null : () => Navigator.of(ctx).pop(),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: isSubmitting
-                      ? null
-                      : () async {
-                          if (!formKey.currentState!.validate()) return;
-                          setModalState(() {
-                            isSubmitting = true;
-                            dialogError = null;
-                          });
-                          final nav = Navigator.of(ctx);
-                          final messenger = ScaffoldMessenger.of(context);
-                          final code = idController.text.trim().toUpperCase();
-                          final name = nameController.text.trim();
-                          try {
-                            await _readProvider(context).addSite(
-                              id: code,
-                              name: name,
-                              zone: groupController.text.trim(),
-                              state: stateController.text.trim(),
-                            );
-                            if (!mounted) return;
-                            nav.pop();
-                            messenger.showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                    '$_singularLabel "$name ($code)" added!'),
-                                backgroundColor: AppColors.success,
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            );
-                          } catch (e) {
-                            setModalState(() {
-                              isSubmitting = false;
-                              dialogError = e
-                                  .toString()
-                                  .replaceAll('Exception: ', '');
-                            });
-                          }
-                        },
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                  ),
-                  child: isSubmitting
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : Text('Add $_singularLabel'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Future<void> _confirmDeleteSite(Site site) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: AppColors.silverLight),
-        ),
-        title: Row(
-          children: [
-            const Icon(Icons.warning_amber_rounded,
-                color: AppColors.error, size: 24),
-            const SizedBox(width: 8),
-            Text('Delete $_singularLabel?'),
-          ],
-        ),
-        content: Text(
-          'Are you sure you want to delete "${site.name} (${site.id})"?\n\n'
-          'All maintenance complaints${widget.isDivision ? '' : ' and cash checking records'} linked to this site will also be permanently deleted.',
-          style: const TextStyle(height: 1.4),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.error,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Delete'),
+  Widget _buildSiteCard(ManagedSite site, bool isUpdating) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.silverLight),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x07000000),
+            blurRadius: 4,
+            offset: Offset(0, 1),
           ),
         ],
       ),
-    );
-
-    if (confirmed != true || !mounted) return;
-
-    try {
-      await _readProvider(context).deleteSite(site.id);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('$_singularLabel "${site.name} (${site.id})" deleted'),
-          backgroundColor: AppColors.success,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Failed to delete ${_singularLabel.toLowerCase()}: ${e.toString().replaceAll('Exception: ', '')}',
-          ),
-          backgroundColor: AppColors.error,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final provider = _watchProvider(context);
-    final allSites = provider.sites;
-    final filtered = allSites.where((s) {
-      if (_searchQuery.trim().isEmpty) return true;
-      final q = _searchQuery.trim().toLowerCase();
-      return s.id.toLowerCase().contains(q) ||
-          s.name.toLowerCase().contains(q) ||
-          s.zone.toLowerCase().contains(q);
-    }).toList();
-
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      body: Column(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: const BoxDecoration(
-              color: Colors.white,
-              border: Border(
-                bottom: BorderSide(color: AppColors.silverLight, width: 1),
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: BoxDecoration(
+                  color: AppColors.primary,
+                  borderRadius: BorderRadius.circular(7),
+                ),
+                child: Text(
+                  site.siteCode,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 11.5,
+                    letterSpacing: 0.4,
+                  ),
+                ),
               ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Text(
-                          _title,
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.primary,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.forestMint,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: AppColors.silverLight),
-                          ),
-                          child: Text(
-                            '${filtered.length} ${allSites.length == 1 ? 'site' : 'sites'}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.primary,
-                            ),
-                          ),
-                        ),
-                      ],
+                    Text(
+                      site.name,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14.5,
+                        color: AppColors.textPrimary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    FilledButton.icon(
-                      onPressed: _showAddSiteDialog,
-                      icon: Icon(
-                        widget.isDivision
-                            ? Icons.domain_add_rounded
-                            : Icons.add_business_rounded,
-                        size: 16,
+                    const SizedBox(height: 2),
+                    Text(
+                      '${site.zone} • ${site.state}',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.textSecondary,
                       ),
-                      label: Text('Add $_singularLabel'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: Colors.white,
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  height: 40,
-                  child: TextField(
-                    controller: _searchController,
-                    onChanged: (val) => setState(() => _searchQuery = val),
-                    style: const TextStyle(fontSize: 13),
-                    decoration: InputDecoration(
-                      hintText:
-                          'Search by site code, name, or ${_groupLabel.toLowerCase()}...',
-                      hintStyle: const TextStyle(
-                        fontSize: 13,
-                        color: AppColors.silverMuted,
-                      ),
-                      prefixIcon: const Icon(
-                        Icons.search_rounded,
-                        size: 18,
-                        color: AppColors.silverDark,
-                      ),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.close, size: 16),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _searchQuery = '');
-                              },
-                            )
-                          : null,
-                      filled: true,
-                      fillColor: AppColors.surfaceSilver,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 0,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide:
-                            const BorderSide(color: AppColors.silverLight),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide:
-                            const BorderSide(color: AppColors.silverLight),
-                      ),
-                    ),
+              ),
+              if (isUpdating)
+                const Padding(
+                  padding: EdgeInsets.only(right: 6),
+                  child: SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              IconButton(
+                icon: const Icon(
+                  Icons.edit_outlined,
+                  color: AppColors.primary,
+                  size: 19,
+                ),
+                tooltip: 'Edit Site',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _showSiteDialog(site: site),
+              ),
+              IconButton(
+                icon: const Icon(
+                  Icons.delete_outline_rounded,
+                  color: AppColors.error,
+                  size: 19,
+                ),
+                tooltip: 'Delete Site',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _confirmDeleteSite(site),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _ModuleToggleButton(
+                  label: 'Schedule',
+                  icon: Icons.calendar_today_rounded,
+                  selected: site.isSchedule,
+                  activeColor: AppColors.primary,
+                  onTap: () =>
+                      _toggleModule(site, isSchedule: !site.isSchedule),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _ModuleToggleButton(
+                  label: 'Zonal',
+                  icon: Icons.storefront_rounded,
+                  selected: site.isZonal,
+                  activeColor: const Color(0xFFD97706),
+                  onTap: () => _toggleModule(site, isZonal: !site.isZonal),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _ModuleToggleButton(
+                  label: 'Division',
+                  icon: Icons.domain_rounded,
+                  selected: site.isDivision,
+                  activeColor: const Color(0xFF0F766E),
+                  onTap: () =>
+                      _toggleModule(site, isDivision: !site.isDivision),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Reusable multi-select toggle chip button for Schedule / Zonal / Division flags.
+class _ModuleToggleButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final Color activeColor;
+  final VoidCallback onTap;
+
+  const _ModuleToggleButton({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.activeColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bgColor =
+        selected ? activeColor.withValues(alpha: 0.12) : AppColors.surfaceSilver;
+    final borderColor = selected ? activeColor : AppColors.silverLight;
+    final fgColor = selected ? activeColor : AppColors.textSecondary;
+
+    return Material(
+      color: bgColor,
+      borderRadius: BorderRadius.circular(8),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: borderColor,
+              width: selected ? 1.5 : 1.0,
+            ),
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  selected
+                      ? Icons.check_box_rounded
+                      : Icons.check_box_outline_blank_rounded,
+                  size: 16,
+                  color: fgColor,
+                ),
+                const SizedBox(width: 4),
+                Icon(icon, size: 14, color: fgColor),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    color: selected ? activeColor : AppColors.textPrimary,
                   ),
                 ),
               ],
             ),
           ),
-          Expanded(
-            child: _isRefreshing && filtered.isEmpty
-                ? const Center(child: CircularProgressIndicator())
-                : RefreshIndicator(
-                    onRefresh: _refresh,
-                    color: AppColors.primary,
-                    child: filtered.isEmpty
-                        ? ListView(
-                            children: [
-                              const SizedBox(height: 80),
-                              Center(
-                                child: Text(
-                                  _emptyLabel,
-                                  style: AppTextStyles.bodyMedium,
-                                ),
-                              ),
-                            ],
-                          )
-                        : ListView.separated(
-                            padding: const EdgeInsets.all(AppSpacing.md),
-                            itemCount: filtered.length,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(height: 8),
-                            itemBuilder: (context, index) {
-                              final site = filtered[index];
-                              return Container(
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: AppColors.silverLight,
-                                  ),
-                                ),
-                                child: ListTile(
-                                  leading: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.primary,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      site.id,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 12,
-                                        letterSpacing: 0.5,
-                                      ),
-                                    ),
-                                  ),
-                                  title: Text(
-                                    site.name,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 14.5,
-                                      color: AppColors.textPrimary,
-                                    ),
-                                  ),
-                                  subtitle: Text(
-                                    '$_groupLabel: ${site.zone} • ${site.state}',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.textSecondary,
-                                    ),
-                                  ),
-                                  trailing: IconButton(
-                                    icon: const Icon(
-                                      Icons.delete_outline_rounded,
-                                      color: AppColors.error,
-                                      size: 20,
-                                    ),
-                                    tooltip: 'Delete $_singularLabel',
-                                    onPressed: () => _confirmDeleteSite(site),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                  ),
-          ),
-        ],
+        ),
       ),
     );
   }

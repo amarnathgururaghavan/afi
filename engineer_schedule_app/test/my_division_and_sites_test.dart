@@ -3,15 +3,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 import 'package:engineer_schedule_app/models/maintenance_note_model.dart';
+import 'package:engineer_schedule_app/models/managed_site_model.dart';
 import 'package:engineer_schedule_app/models/profile_model.dart';
 import 'package:engineer_schedule_app/models/schedule_model.dart';
 import 'package:engineer_schedule_app/models/zonal_models.dart';
 import 'package:engineer_schedule_app/providers/auth_provider.dart';
 import 'package:engineer_schedule_app/providers/division_provider.dart';
 import 'package:engineer_schedule_app/providers/maintenance_notes_provider.dart';
+import 'package:engineer_schedule_app/providers/managed_sites_provider.dart';
 import 'package:engineer_schedule_app/providers/schedule_provider.dart';
 import 'package:engineer_schedule_app/providers/zonal_provider.dart';
 import 'package:engineer_schedule_app/screens/dashboard/dashboard_screen.dart';
+import 'package:engineer_schedule_app/services/managed_sites_service.dart';
 import 'package:engineer_schedule_app/services/zonal_service.dart';
 import 'package:engineer_schedule_app/utils/constants.dart';
 
@@ -48,6 +51,15 @@ class _FakeAuthProvider extends ChangeNotifier implements AuthProvider {
 }
 
 class _FakeScheduleProvider extends ChangeNotifier implements ScheduleProvider {
+  List<String> _scheduleSites;
+  final Future<List<String>> Function()? _onFetchSites;
+
+  _FakeScheduleProvider({
+    List<String>? initialSites,
+    Future<List<String>> Function()? onFetchSites,
+  })  : _scheduleSites = List<String>.from(initialSites ?? kPredefinedSites),
+        _onFetchSites = onFetchSites;
+
   @override
   List<ScheduleModel> get schedules => const [];
 
@@ -58,7 +70,7 @@ class _FakeScheduleProvider extends ChangeNotifier implements ScheduleProvider {
   List<ProfileModel> get profiles => const [];
 
   @override
-  List<String> get scheduleSites => kPredefinedSites;
+  List<String> get scheduleSites => List.unmodifiable(_scheduleSites);
 
   @override
   bool get isLoading => false;
@@ -89,7 +101,12 @@ class _FakeScheduleProvider extends ChangeNotifier implements ScheduleProvider {
   }) async {}
 
   @override
-  Future<void> loadScheduleSites() async {}
+  Future<void> loadScheduleSites() async {
+    if (_onFetchSites != null) {
+      _scheduleSites = await _onFetchSites();
+      notifyListeners();
+    }
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -191,22 +208,116 @@ class _FakeZonalService implements ZonalService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _FakeManagedSitesService implements ManagedSitesService {
+  final List<ManagedSite> _sites;
+  final void Function(List<ManagedSite> sites)? onChanged;
+
+  _FakeManagedSitesService({
+    List<ManagedSite>? initialSites,
+    this.onChanged,
+  }) : _sites = List<ManagedSite>.from(initialSites ?? const []);
+
+  List<ManagedSite> get currentSites => List.unmodifiable(_sites);
+
+  @override
+  Future<List<ManagedSite>> fetchSites() async {
+    final sorted = List<ManagedSite>.from(_sites)
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return sorted;
+  }
+
+  @override
+  Future<ManagedSite> addSite({
+    required String siteCode,
+    required String name,
+    String? scheduleName,
+    String zone = 'TN-V',
+    String state = 'Tamil Nadu',
+    bool isSchedule = false,
+    bool isZonal = false,
+    bool isDivision = false,
+  }) async {
+    final cleanCode = siteCode.trim().toUpperCase();
+    final cleanName = name.trim();
+    final cleanSchedule =
+        (scheduleName != null && scheduleName.trim().isNotEmpty
+                ? scheduleName
+                : cleanName)
+            .trim()
+            .toUpperCase();
+    final created = ManagedSite(
+      id: 'ms-${_sites.length + 1}',
+      siteCode: cleanCode,
+      name: cleanName,
+      scheduleName: cleanSchedule,
+      zone: zone,
+      state: state,
+      isSchedule: isSchedule,
+      isZonal: isZonal,
+      isDivision: isDivision,
+    );
+    _sites.add(created);
+    onChanged?.call(_sites);
+    return created;
+  }
+
+  @override
+  Future<ManagedSite> updateSite({
+    required String id,
+    String? name,
+    String? zone,
+    String? state,
+    bool? isSchedule,
+    bool? isZonal,
+    bool? isDivision,
+  }) async {
+    final idx = _sites.indexWhere((s) => s.id == id);
+    if (idx == -1) throw Exception('Site not found: $id');
+    final updated = _sites[idx].copyWith(
+      name: name ?? _sites[idx].name,
+      zone: zone ?? _sites[idx].zone,
+      state: state ?? _sites[idx].state,
+      isSchedule: isSchedule ?? _sites[idx].isSchedule,
+      isZonal: isZonal ?? _sites[idx].isZonal,
+      isDivision: isDivision ?? _sites[idx].isDivision,
+    );
+    _sites[idx] = updated;
+    onChanged?.call(_sites);
+    return updated;
+  }
+
+  @override
+  Future<void> deleteSite(String id) async {
+    _sites.removeWhere((s) => s.id == id);
+    onChanged?.call(_sites);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 Widget _buildTestApp({
   required AuthProvider auth,
   required ZonalProvider zonal,
   required DivisionProvider division,
+  ManagedSitesProvider? managedSites,
+  _FakeScheduleProvider? schedule,
 }) {
   return MultiProvider(
     providers: [
       ChangeNotifierProvider<AuthProvider>.value(value: auth),
       ChangeNotifierProvider<ScheduleProvider>.value(
-        value: _FakeScheduleProvider(),
+        value: schedule ?? _FakeScheduleProvider(),
       ),
       ChangeNotifierProvider<MaintenanceNotesProvider>.value(
         value: _FakeMaintenanceNotesProvider(),
       ),
       ChangeNotifierProvider<ZonalProvider>.value(value: zonal),
       ChangeNotifierProvider<DivisionProvider>.value(value: division),
+      ChangeNotifierProvider<ManagedSitesProvider>.value(
+        value: managedSites ??
+            ManagedSitesProvider(service: _FakeManagedSitesService()),
+      ),
     ],
     child: const MaterialApp(home: DashboardScreen()),
   );
@@ -226,36 +337,90 @@ void main() {
             role: 'admin',
           ),
         );
-        final zonal = ZonalProvider(
-          service: _FakeZonalService(
-            initialSites: const [Site(id: 'OWP', name: 'Old Washermanpet')],
-          ),
+        final zonalService = _FakeZonalService(
+          initialSites: const [Site(id: 'OWP', name: 'Old Washermanpet')],
         );
-        final division = DivisionProvider(
-          service: _FakeZonalService(
-            initialSites: const [
-              Site(
-                id: 'DIV1',
-                name: 'Chennai North Division',
-                zone: 'DIV-1',
-              ),
-            ],
-            initialComplaints: const [
-              MaintenanceComplaint(
-                id: 'DIVMNT-1',
-                siteId: 'DIV1',
-                equipment: 'Main Breaker Panel',
-                category: 'Electrical',
-                problem: 'Trip fault on feeder 2',
-                priority: 'P1 - Critical',
-                status: 'Pending',
-              ),
-            ],
-          ),
+        final zonal = ZonalProvider(service: zonalService);
+        final divisionService = _FakeZonalService(
+          initialSites: const [
+            Site(
+              id: 'DIV1',
+              name: 'Chennai North Division',
+              zone: 'DIV-1',
+            ),
+          ],
+          initialComplaints: const [
+            MaintenanceComplaint(
+              id: 'DIVMNT-1',
+              siteId: 'DIV1',
+              equipment: 'Main Breaker Panel',
+              category: 'Electrical',
+              problem: 'Trip fault on feeder 2',
+              priority: 'P1 - Critical',
+              status: 'Pending',
+            ),
+          ],
+        );
+        final division = DivisionProvider(service: divisionService);
+
+        late final _FakeManagedSitesService managedService;
+        managedService = _FakeManagedSitesService(
+          initialSites: const [
+            ManagedSite(
+              id: 'ms-1',
+              siteCode: 'DIV1',
+              name: 'Chennai North Division',
+              scheduleName: 'CHENNAI NORTH DIVISION',
+              zone: 'DIV-1',
+              isSchedule: false,
+              isZonal: false,
+              isDivision: true,
+            ),
+            ManagedSite(
+              id: 'ms-2',
+              siteCode: 'OWP',
+              name: 'Old Washermanpet',
+              scheduleName: 'OLD WASHERMANPET',
+              zone: 'TN-V',
+              isSchedule: false,
+              isZonal: true,
+              isDivision: false,
+            ),
+          ],
+          onChanged: (sites) {
+            zonalService._sites
+              ..clear()
+              ..addAll(
+                sites
+                    .where((s) => s.isZonal)
+                    .map((s) => Site(id: s.siteCode, name: s.name, zone: s.zone)),
+              );
+            divisionService._sites
+              ..clear()
+              ..addAll(
+                sites
+                    .where((s) => s.isDivision)
+                    .map((s) => Site(id: s.siteCode, name: s.name, zone: s.zone)),
+              );
+          },
+        );
+        final managedSites = ManagedSitesProvider(service: managedService);
+        final schedule = _FakeScheduleProvider(
+          initialSites: const [],
+          onFetchSites: () async => managedService.currentSites
+              .where((s) => s.isSchedule)
+              .map((s) => s.scheduleName)
+              .toList(),
         );
 
         await tester.pumpWidget(
-          _buildTestApp(auth: auth, zonal: zonal, division: division),
+          _buildTestApp(
+            auth: auth,
+            zonal: zonal,
+            division: division,
+            managedSites: managedSites,
+            schedule: schedule,
+          ),
         );
         await tester.pumpAndSettle();
 
@@ -307,23 +472,41 @@ void main() {
         await tester.tap(find.text('Sites'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Admin Menu • Sites Management'), findsOneWidget);
-        expect(find.text('Schedule Sites'), findsWidgets);
-        expect(find.text('Zonal Sites'), findsWidgets);
-        expect(find.text('Division Sites'), findsWidgets);
+        expect(find.text('Admin Menu • Sites'), findsOneWidget);
+        expect(find.text('Sites'), findsWidgets);
+        expect(find.text('Schedule Sites'), findsNothing);
+        expect(find.text('Zonal Sites'), findsNothing);
+        expect(find.text('Division Sites'), findsNothing);
 
-        // Switch to Zonal Sites
-        await tester.tap(find.text('Zonal Sites').first);
-        await tester.pumpAndSettle();
-        expect(find.text('Add Zonal Site'), findsOneWidget);
-        expect(find.text('Old Washermanpet'), findsOneWidget);
-
-        // Switch to Division Sites and verify add/remove option
-        await tester.tap(find.text('Division Sites').first);
-        await tester.pumpAndSettle();
-        expect(find.text('Add Division Site'), findsOneWidget);
+        // Both unified sites show directly with 3 multi-select toggles
         expect(find.text('Chennai North Division'), findsOneWidget);
-        expect(find.byTooltip('Delete Division Site'), findsOneWidget);
+        expect(find.text('Old Washermanpet'), findsOneWidget);
+        expect(find.text('Schedule'), findsNWidgets(2));
+        expect(find.text('Zonal'), findsNWidgets(2));
+        expect(find.text('Division'), findsNWidgets(2));
+
+        // Toggle Schedule ON for Old Washermanpet (now Zonal + Schedule active)
+        await tester.tap(find.text('Schedule').last);
+        await tester.pumpAndSettle();
+
+        final owpAfterSchedule =
+            managedSites.sites.firstWhere((s) => s.siteCode == 'OWP');
+        expect(owpAfterSchedule.isZonal, isTrue);
+        expect(owpAfterSchedule.isSchedule, isTrue);
+        expect(owpAfterSchedule.isDivision, isFalse);
+        expect(schedule.scheduleSites, contains('OLD WASHERMANPET'));
+        expect(zonal.sites.map((s) => s.id), contains('OWP'));
+
+        // Toggle Zonal ON for Chennai North Division (now Zonal + Division active)
+        await tester.tap(find.text('Zonal').first);
+        await tester.pumpAndSettle();
+
+        final div1AfterZonal =
+            managedSites.sites.firstWhere((s) => s.siteCode == 'DIV1');
+        expect(div1AfterZonal.isZonal, isTrue);
+        expect(div1AfterZonal.isDivision, isTrue);
+        expect(zonal.sites.map((s) => s.id), containsAll(['OWP', 'DIV1']));
+        expect(division.sites.map((s) => s.id), contains('DIV1'));
       },
     );
 

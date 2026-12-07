@@ -262,6 +262,7 @@ class SupabaseService implements ScheduleRepository {
       final data = await _client
           .from(DbTables.scheduleSites)
           .select('name')
+          .eq('is_active', true)
           .order('id', ascending: true);
       return (data as List)
           .map((row) => (row['name'] as String).trim().toUpperCase())

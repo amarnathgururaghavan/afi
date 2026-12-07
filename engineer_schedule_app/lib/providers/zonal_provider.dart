@@ -162,18 +162,13 @@ class ZonalProvider extends ChangeNotifier {
     if (_cachedFilteredComplaints != null) {
       return _cachedFilteredComplaints!;
     }
+    final activeSiteIds = _sites.map((s) => s.id).toSet();
     final q = _searchQuery.toLowerCase().trim();
     final hasQuery = q.isNotEmpty;
-    if (_filterSiteId == 'ALL' &&
-        _filterPriority == 'ALL' &&
-        _filterStatus == 'ALL' &&
-        !hasQuery) {
-      _cachedFilteredComplaints = List.unmodifiable(_allComplaints);
-      return _cachedFilteredComplaints!;
-    }
 
     _cachedFilteredComplaints = List.unmodifiable(
       _allComplaints.where((c) {
+        if (!activeSiteIds.contains(c.siteId)) return false;
         if (_filterSiteId != 'ALL' && c.siteId != _filterSiteId) return false;
         if (_filterPriority != 'ALL' && c.priority != _filterPriority) {
           return false;
@@ -308,11 +303,13 @@ class ZonalProvider extends ChangeNotifier {
       ]);
 
       final fetchedSites = results[0] as List<Site>;
-      if (fetchedSites.isNotEmpty || !_loadCashHistory) {
-        _sites = fetchedSites;
-        if (_sites.isNotEmpty && !_sites.any((s) => s.id == _cashSiteId)) {
-          _cashSiteId = _sites.first.id;
-        }
+      _sites = fetchedSites;
+      if (_sites.isNotEmpty && !_sites.any((s) => s.id == _cashSiteId)) {
+        _cashSiteId = _sites.first.id;
+      }
+      if (_filterSiteId != 'ALL' &&
+          !_sites.any((s) => s.id == _filterSiteId)) {
+        _filterSiteId = 'ALL';
       }
       _allComplaints = results[1] as List<MaintenanceComplaint>;
       _invalidateComplaintsCache(includeBreakdowns: true);
@@ -336,17 +333,16 @@ class ZonalProvider extends ChangeNotifier {
   Future<void> loadSites() async {
     try {
       final fetchedSites = await _service.fetchSites();
-      if (fetchedSites.isNotEmpty || !_loadCashHistory) {
-        _sites = fetchedSites;
-        if (_sites.isNotEmpty && !_sites.any((s) => s.id == _cashSiteId)) {
-          _cashSiteId = _sites.first.id;
-        }
-        if (_filterSiteId != 'ALL' &&
-            !_sites.any((s) => s.id == _filterSiteId)) {
-          _filterSiteId = 'ALL';
-        }
-        notifyListeners();
+      _sites = fetchedSites;
+      if (_sites.isNotEmpty && !_sites.any((s) => s.id == _cashSiteId)) {
+        _cashSiteId = _sites.first.id;
       }
+      if (_filterSiteId != 'ALL' &&
+          !_sites.any((s) => s.id == _filterSiteId)) {
+        _filterSiteId = 'ALL';
+      }
+      _invalidateComplaintsCache(includeBreakdowns: true);
+      notifyListeners();
     } catch (e) {
       rethrow;
     }

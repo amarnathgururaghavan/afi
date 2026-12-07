@@ -8,6 +8,7 @@ import 'package:screenshot/screenshot.dart';
 import 'package:engineer_schedule_app/providers/auth_provider.dart';
 import 'package:engineer_schedule_app/providers/division_provider.dart';
 import 'package:engineer_schedule_app/providers/maintenance_notes_provider.dart';
+import 'package:engineer_schedule_app/providers/managed_sites_provider.dart';
 import 'package:engineer_schedule_app/providers/schedule_provider.dart';
 import 'package:engineer_schedule_app/providers/zonal_provider.dart';
 import 'package:engineer_schedule_app/screens/dashboard/add_schedule_screen.dart';
@@ -301,6 +302,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 case MainMenu.admin:
                   if (_adminSubTab == 1) {
                     context
+                        .read<ManagedSitesProvider>()
+                        .loadSites()
+                        .catchError((_) {});
+                    context
                         .read<ScheduleProvider>()
                         .loadScheduleSites()
                         .catchError((_) {});
@@ -417,7 +422,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           case 0:
             return 'Admin Menu • Users';
           case 1:
-            return 'Admin Menu • Sites Management';
+            return 'Admin Menu • Sites';
           default:
             return 'Admin Menu • Overview';
         }
@@ -947,7 +952,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   _buildDrawerExpansionTile(
                     icon: Icons.admin_panel_settings_rounded,
                     title: 'Admin Menu',
-                    subtitle: 'Users & Sites (Schedule, Zonal, Division)',
+                    subtitle: 'Users & Sites',
                     isAnyChildSelected: _mainMenu == MainMenu.admin,
                     children: [
                       _buildDrawerSubItem(

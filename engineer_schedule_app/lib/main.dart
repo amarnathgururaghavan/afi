@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'providers/auth_provider.dart';
 import 'providers/division_provider.dart';
 import 'providers/maintenance_notes_provider.dart';
+import 'providers/managed_sites_provider.dart';
 import 'providers/schedule_provider.dart';
 import 'providers/zonal_provider.dart';
 import 'screens/auth/auth_wrapper.dart';
@@ -51,6 +52,7 @@ class EngineerScheduleApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => ScheduleProvider()),
         ChangeNotifierProvider(create: (_) => ZonalProvider()),
         ChangeNotifierProvider(create: (_) => DivisionProvider()),
+        ChangeNotifierProvider(create: (_) => ManagedSitesProvider()),
         ChangeNotifierProvider(create: (_) => MaintenanceNotesProvider()),
       ],
       child: MaterialApp(

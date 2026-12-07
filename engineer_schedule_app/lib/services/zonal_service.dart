@@ -38,6 +38,7 @@ class ZonalService {
     final response = await _client
         .from(sitesTable)
         .select('*')
+        .eq('is_active', true)
         .order('id', ascending: true);
     return (response as List)
         .map((row) => Site.fromMap(Map<String, dynamic>.from(row)))

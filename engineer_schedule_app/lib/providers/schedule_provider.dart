@@ -230,7 +230,8 @@ class ScheduleProvider extends ChangeNotifier {
     try {
       final sitesFuture = _supabaseService
           .getScheduleSites()
-          .catchError((_) => <String>[]);
+          .then<List<String>?>((v) => v)
+          .catchError((_) => null);
 
       if (isAdmin) {
         final schedulesFuture = _repository.getAllSchedules();
@@ -244,8 +245,8 @@ class ScheduleProvider extends ChangeNotifier {
           profilesFuture,
         ]);
 
-        final fetchedSites = results[0] as List<String>;
-        if (fetchedSites.isNotEmpty) {
+        final fetchedSites = results[0] as List<String>?;
+        if (fetchedSites != null) {
           _scheduleSites = fetchedSites;
         }
         _schedules = results[1] as List<ScheduleModel>;
@@ -258,15 +259,15 @@ class ScheduleProvider extends ChangeNotifier {
           sitesFuture,
           _repository.getSchedulesForUser(userId),
         ]);
-        final fetchedSites = results[0] as List<String>;
-        if (fetchedSites.isNotEmpty) {
+        final fetchedSites = results[0] as List<String>?;
+        if (fetchedSites != null) {
           _scheduleSites = fetchedSites;
         }
         _schedules = results[1] as List<ScheduleModel>;
         _profiles = [];
       } else {
         final fetchedSites = await sitesFuture;
-        if (fetchedSites.isNotEmpty) {
+        if (fetchedSites != null) {
           _scheduleSites = fetchedSites;
         }
         _schedules = [];
@@ -282,14 +283,19 @@ class ScheduleProvider extends ChangeNotifier {
     }
   }
 
-  /// Reloads schedule sites from Supabase.
+  /// Reloads active schedule sites from Supabase.
   Future<void> loadScheduleSites() async {
     try {
       final fetched = await _supabaseService.getScheduleSites();
-      if (fetched.isNotEmpty) {
-        _scheduleSites = fetched;
-        notifyListeners();
+      _scheduleSites = fetched;
+      if (_filterSiteName != null &&
+          !_scheduleSites.any(
+            (s) => s.toUpperCase() == _filterSiteName!.toUpperCase(),
+          )) {
+        _filterSiteName = null;
+        _invalidateFilterCache();
       }
+      notifyListeners();
     } catch (e) {
       rethrow;
     }
