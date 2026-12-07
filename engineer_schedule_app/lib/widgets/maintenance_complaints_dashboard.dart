@@ -46,9 +46,10 @@ class _MaintenanceComplaintsDashboardState
   @override
   Widget build(BuildContext context) {
     final zonal = widget.provider;
+    final filtered = zonal.filteredComplaints;
 
     return RefreshIndicator(
-      onRefresh: () => zonal.initialize(),
+      onRefresh: () => zonal.initialize(forceRefresh: true),
       color: AppColors.primary,
       child: CustomScrollView(
         slivers: [
@@ -72,7 +73,7 @@ class _MaintenanceComplaintsDashboardState
                         ),
                       ),
                       Text(
-                        'Total Complaints: ${zonal.filteredComplaints.length}',
+                        'Total Complaints: ${filtered.length}',
                         style: const TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
@@ -340,7 +341,7 @@ class _MaintenanceComplaintsDashboardState
             const SliverFillRemaining(
               child: Center(child: CircularProgressIndicator()),
             )
-          else if (zonal.filteredComplaints.isEmpty)
+          else if (filtered.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
               child: Center(
@@ -384,10 +385,10 @@ class _MaintenanceComplaintsDashboardState
               sliver: SliverList(
                 delegate: SliverChildBuilderDelegate(
                   (context, index) {
-                    final item = zonal.filteredComplaints[index];
+                    final item = filtered[index];
                     return _buildComplaintCard(item, zonal);
                   },
-                  childCount: zonal.filteredComplaints.length,
+                  childCount: filtered.length,
                 ),
               ),
             ),

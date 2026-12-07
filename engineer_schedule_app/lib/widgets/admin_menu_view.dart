@@ -11,31 +11,14 @@ import 'user_management_view.dart';
 /// Admin Menu featuring 2 primary views:
 /// 1. User Management (add/delete users & reset passwords)
 /// 2. Unified Sites Management (Schedule Sites, Zonal Sites & Division Sites)
-class AdminMenuView extends StatefulWidget {
+class AdminMenuView extends StatelessWidget {
   final int initialTabIndex;
   const AdminMenuView({super.key, this.initialTabIndex = 0});
 
   @override
-  State<AdminMenuView> createState() => _AdminMenuViewState();
-}
-
-class _AdminMenuViewState extends State<AdminMenuView> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<ScheduleProvider>().loadScheduleSites().catchError((_) {});
-      context.read<ZonalProvider>().loadSites().catchError((_) {});
-      context.read<DivisionProvider>().loadSites().catchError((_) {});
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
     final activeIndex =
-        (widget.initialTabIndex >= 0 && widget.initialTabIndex < 2)
-            ? widget.initialTabIndex
-            : 0;
+        (initialTabIndex >= 0 && initialTabIndex < 2) ? initialTabIndex : 0;
 
     return activeIndex == 0
         ? const UserManagementView()
@@ -56,6 +39,16 @@ class _UnifiedSitesTab extends StatefulWidget {
 
 class _UnifiedSitesTabState extends State<_UnifiedSitesTab> {
   int _selectedSiteType = 0; // 0: Schedule, 1: Zonal, 2: Division
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<ScheduleProvider>().loadScheduleSites().catchError((_) {});
+      context.read<ZonalProvider>().loadSites().catchError((_) {});
+      context.read<DivisionProvider>().loadSites().catchError((_) {});
+    });
+  }
 
   static const _options = [
     (

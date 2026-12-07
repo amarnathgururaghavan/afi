@@ -26,42 +26,47 @@ class AllSchedulesView extends StatefulWidget {
 }
 
 class _AllSchedulesViewState extends State<AllSchedulesView> {
+  static final DateFormat _tableDateFormat = DateFormat('dd-MM-yyyy (EEE)');
+  static final DateFormat _searchDateFormat = DateFormat('dd-MM-yyyy');
+
   final TextEditingController _searchController = TextEditingController();
   late final ScrollController _verticalScrollController;
   late final ScrollController _horizontalScrollController;
+  late final ValueNotifier<({bool up, bool down})> _scrollButtonsNotifier;
   String _searchQuery = '';
   String? _selectedEngineerFilter;
   String? _selectedSiteFilter;
   bool _sortAscending = true;
-  bool _canScrollDown = true;
-  bool _canScrollUp = false;
 
   @override
   void initState() {
     super.initState();
     _verticalScrollController = ScrollController();
     _horizontalScrollController = ScrollController();
+    _scrollButtonsNotifier = ValueNotifier((up: false, down: true));
 
-    _verticalScrollController.addListener(() {
-      if (!_verticalScrollController.hasClients) return;
-      final maxScroll = _verticalScrollController.position.maxScrollExtent;
-      final currentScroll = _verticalScrollController.offset;
-      final canDown = currentScroll < maxScroll - 20;
-      final canUp = currentScroll > 20;
-      if (canDown != _canScrollDown || canUp != _canScrollUp) {
-        setState(() {
-          _canScrollDown = canDown;
-          _canScrollUp = canUp;
-        });
-      }
-    });
+    _verticalScrollController.addListener(_onVerticalScroll);
+  }
+
+  void _onVerticalScroll() {
+    if (!_verticalScrollController.hasClients) return;
+    final maxScroll = _verticalScrollController.position.maxScrollExtent;
+    final currentScroll = _verticalScrollController.offset;
+    final canDown = currentScroll < maxScroll - 20;
+    final canUp = currentScroll > 20;
+    final prev = _scrollButtonsNotifier.value;
+    if (canDown != prev.down || canUp != prev.up) {
+      _scrollButtonsNotifier.value = (up: canUp, down: canDown);
+    }
   }
 
   @override
   void dispose() {
+    _verticalScrollController.removeListener(_onVerticalScroll);
     _searchController.dispose();
     _verticalScrollController.dispose();
     _horizontalScrollController.dispose();
+    _scrollButtonsNotifier.dispose();
     super.dispose();
   }
 
@@ -118,7 +123,7 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
         content: Text(
           'Are you sure you want to delete the schedule for '
           '${schedule.engineerName} at ${schedule.siteName} on '
-          '${DateFormat('dd-MM-yyyy (EEE)').format(schedule.scheduleDate)}?',
+          '${_tableDateFormat.format(schedule.scheduleDate)}?',
         ),
         actions: [
           TextButton(
@@ -180,9 +185,8 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
         final query = _searchQuery.toLowerCase();
         final matchesEng = s.engineerName.toLowerCase().contains(query);
         final matchesSite = s.siteName.toLowerCase().contains(query);
-        final matchesDate = DateFormat('dd-MM-yyyy')
-            .format(s.scheduleDate)
-            .contains(query);
+        final matchesDate =
+            _searchDateFormat.format(s.scheduleDate).contains(query);
         if (!matchesEng && !matchesSite && !matchesDate) return false;
       }
       return true;
@@ -680,170 +684,13 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                                   ),
                                 ),
                               ],
-                              rows: schedules.map((schedule) {
-                                final initials = schedule.engineerName.isNotEmpty
-                                    ? schedule.engineerName
-                                        .trim()
-                                        .split(RegExp(r'\s+'))
-                                        .take(2)
-                                        .map((s) => s.isNotEmpty ? s[0].toUpperCase() : '')
-                                        .join()
-                                    : 'E';
-
-                                final dateFormatted = DateFormat('dd-MM-yyyy (EEE)')
-                                    .format(schedule.scheduleDate);
-
-                                final currentUserId = authProvider.currentUserId;
-                                final currentName = authProvider.profile?.fullName.trim().toLowerCase() ?? '';
-                                final canManage = isAdmin ||
-                                    (currentUserId.isNotEmpty && schedule.userId == currentUserId) ||
-                                    (currentName.isNotEmpty && schedule.engineerName.trim().toLowerCase() == currentName);
-
-                                return DataRow(
-                                  cells: [
-                                    // 1. NAME Cell
-                                    DataCell(
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          CircleAvatar(
-                                            radius: 14,
-                                            backgroundColor: AppColors.forestMint,
-                                            child: Text(
-                                              initials,
-                                              style: const TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w700,
-                                                color: AppColors.primary,
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 10),
-                                          Text(
-                                            schedule.engineerName,
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w600,
-                                              fontSize: 13,
-                                              color: AppColors.textPrimary,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-
-                                    // 2. DATE Cell
-                                    DataCell(
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 4,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: AppColors.surfaceSilver,
-                                          borderRadius: BorderRadius.circular(6),
-                                          border: Border.all(
-                                            color: AppColors.silverLight,
-                                          ),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            const Icon(
-                                              Icons.calendar_month_outlined,
-                                              size: 14,
-                                              color: AppColors.silverDark,
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Text(
-                                              dateFormatted,
-                                              style: const TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w600,
-                                                color: AppColors.textPrimary,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-
-                                    // 3. SITE Cell
-                                    DataCell(
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            schedule.isLeave
-                                                ? Icons.event_busy_rounded
-                                                : Icons.local_gas_station_rounded,
-                                            size: 16,
-                                            color: schedule.isLeave
-                                                ? AppColors.error
-                                                : AppColors.accentOrange,
-                                          ),
-                                          const SizedBox(width: 6),
-                                          ConstrainedBox(
-                                            constraints: const BoxConstraints(
-                                              maxWidth: 220,
-                                            ),
-                                            child: Text(
-                                              schedule.siteName.toUpperCase(),
-                                              style: TextStyle(
-                                                fontSize: 13,
-                                                fontWeight: FontWeight.w700,
-                                                color: schedule.isLeave
-                                                    ? AppColors.error
-                                                    : AppColors.textPrimary,
-                                                letterSpacing: 0.3,
-                                              ),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-
-                                    // 4. ACTIONS Cell: EDIT & DELETE (Admin & Engineer for their own schedules)
-                                    DataCell(
-                                      canManage
-                                          ? Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                // Edit Button
-                                                IconButton(
-                                                  icon: const Icon(
-                                                    Icons.edit_outlined,
-                                                    size: 18,
-                                                    color: AppColors.primary,
-                                                  ),
-                                                  tooltip: 'Edit Schedule',
-                                                  visualDensity: VisualDensity.compact,
-                                                  onPressed: () =>
-                                                      _openEditSchedule(context, schedule),
-                                                ),
-                                                const SizedBox(width: 4),
-                                                // Delete Button
-                                                IconButton(
-                                                  icon: const Icon(
-                                                    Icons.delete_outline,
-                                                    size: 18,
-                                                    color: AppColors.error,
-                                                  ),
-                                                  tooltip: 'Delete Schedule',
-                                                  visualDensity: VisualDensity.compact,
-                                                  onPressed: () => _confirmDelete(
-                                                    context,
-                                                    schedule,
-                                                    scheduleProvider,
-                                                  ),
-                                                ),
-                                              ],
-                                            )
-                                          : const SizedBox.shrink(),
-                                    ),
-                                  ],
-                                );
-                              }).toList(),
+                              rows: _buildTableRows(
+                                context,
+                                schedules,
+                                scheduleProvider,
+                                authProvider,
+                                isAdmin,
+                              ),
                             ),
                           ),
                         ),
@@ -854,44 +701,212 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
               ),
             ),
 
-            // Quick Scroll Controls (Scroll to Top / Bottom) positioned above the Add Schedule FAB
+            // Quick Scroll Controls (Scroll to Top / Bottom) positioned above the Add Schedule FAB.
+            // Uses ValueListenableBuilder so scrolling never rebuilds the DataTable.
             if (schedules.length > 5)
               Positioned(
                 right: 16,
                 bottom: 88,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (_canScrollUp)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: FloatingActionButton.small(
-                          heroTag: 'btn_scroll_top_all_schedules',
-                          tooltip: 'Scroll to Top',
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          elevation: 3,
-                          onPressed: _scrollToTop,
-                          child: const Icon(Icons.arrow_upward_rounded, size: 18),
-                        ),
-                      ),
-                    if (_canScrollDown)
-                      FloatingActionButton.small(
-                        heroTag: 'btn_scroll_bottom_all_schedules',
-                        tooltip: 'Scroll to Bottom (View Full Data)',
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: Colors.white,
-                        elevation: 3,
-                        onPressed: _scrollToBottom,
-                        child: const Icon(Icons.arrow_downward_rounded, size: 18),
-                      ),
-                  ],
+                child: ValueListenableBuilder<({bool up, bool down})>(
+                  valueListenable: _scrollButtonsNotifier,
+                  builder: (context, scrollState, _) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (scrollState.up)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: FloatingActionButton.small(
+                              heroTag: 'btn_scroll_top_all_schedules',
+                              tooltip: 'Scroll to Top',
+                              backgroundColor: AppColors.primary,
+                              foregroundColor: Colors.white,
+                              elevation: 3,
+                              onPressed: _scrollToTop,
+                              child: const Icon(Icons.arrow_upward_rounded,
+                                  size: 18),
+                            ),
+                          ),
+                        if (scrollState.down)
+                          FloatingActionButton.small(
+                            heroTag: 'btn_scroll_bottom_all_schedules',
+                            tooltip: 'Scroll to Bottom (View Full Data)',
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                            elevation: 3,
+                            onPressed: _scrollToBottom,
+                            child: const Icon(Icons.arrow_downward_rounded,
+                                size: 18),
+                          ),
+                      ],
+                    );
+                  },
                 ),
               ),
           ],
         );
       },
     );
+  }
+
+  List<DataRow> _buildTableRows(
+    BuildContext context,
+    List<ScheduleModel> schedules,
+    ScheduleProvider scheduleProvider,
+    AuthProvider authProvider,
+    bool isAdmin,
+  ) {
+    final currentUserId = authProvider.currentUserId;
+    final currentName =
+        authProvider.profile?.fullName.trim().toLowerCase() ?? '';
+
+    return schedules.map((schedule) {
+      final initials = schedule.engineerName.isNotEmpty
+          ? schedule.engineerName
+              .trim()
+              .split(RegExp(r'\s+'))
+              .take(2)
+              .map((s) => s.isNotEmpty ? s[0].toUpperCase() : '')
+              .join()
+          : 'E';
+
+      final dateFormatted = _tableDateFormat.format(schedule.scheduleDate);
+
+      final canManage = isAdmin ||
+          (currentUserId.isNotEmpty && schedule.userId == currentUserId) ||
+          (currentName.isNotEmpty &&
+              schedule.engineerName.trim().toLowerCase() == currentName);
+
+      return DataRow(
+        cells: [
+          DataCell(
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircleAvatar(
+                  radius: 14,
+                  backgroundColor: AppColors.forestMint,
+                  child: Text(
+                    initials,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  schedule.engineerName,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          DataCell(
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 8,
+                vertical: 4,
+              ),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceSilver,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: AppColors.silverLight),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.calendar_month_outlined,
+                    size: 14,
+                    color: AppColors.silverDark,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    dateFormatted,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          DataCell(
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  schedule.isLeave
+                      ? Icons.event_busy_rounded
+                      : Icons.local_gas_station_rounded,
+                  size: 16,
+                  color:
+                      schedule.isLeave ? AppColors.error : AppColors.accentOrange,
+                ),
+                const SizedBox(width: 6),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 220),
+                  child: Text(
+                    schedule.siteName.toUpperCase(),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: schedule.isLeave
+                          ? AppColors.error
+                          : AppColors.textPrimary,
+                      letterSpacing: 0.3,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          DataCell(
+            canManage
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        icon: const Icon(
+                          Icons.edit_outlined,
+                          size: 18,
+                          color: AppColors.primary,
+                        ),
+                        tooltip: 'Edit Schedule',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => _openEditSchedule(context, schedule),
+                      ),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        icon: const Icon(
+                          Icons.delete_outline,
+                          size: 18,
+                          color: AppColors.error,
+                        ),
+                        tooltip: 'Delete Schedule',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => _confirmDelete(
+                          context,
+                          schedule,
+                          scheduleProvider,
+                        ),
+                      ),
+                    ],
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ],
+      );
+    }).toList();
   }
 
   Widget _buildEmptyState(BuildContext context) {

@@ -193,6 +193,8 @@ class _LoginScreenState extends State<LoginScreen>
                 child: Image.asset(
                   'assets/images/app_logo.jpg',
                   fit: BoxFit.cover,
+                  cacheWidth: 256,
+                  cacheHeight: 256,
                   errorBuilder: (_, __, ___) => const Icon(
                     Icons.precision_manufacturing_rounded,
                     size: 48,

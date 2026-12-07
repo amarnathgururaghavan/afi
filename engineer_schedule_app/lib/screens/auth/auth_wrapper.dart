@@ -70,7 +70,9 @@ class _AuthWrapperState extends State<AuthWrapper> {
       if (event == AuthChangeEvent.signedIn && session != null) {
         if (!mounted) return;
         final authProvider = Provider.of<AuthProvider>(context, listen: false);
-        await authProvider.loadProfile();
+        if (authProvider.profile == null) {
+          await authProvider.loadProfile();
+        }
 
         if (!mounted) return;
         setState(() {

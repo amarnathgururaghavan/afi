@@ -16,6 +16,9 @@ class ScheduleProvider extends ChangeNotifier {
   List<ScheduleModel> _schedules = [];
   List<ProfileModel> _profiles = [];
   List<String> _scheduleSites = List<String>.from(kPredefinedSites);
+  List<ScheduleModel>? _cachedFilteredSchedules;
+  List<String>? _cachedUniqueEngineers;
+  List<String>? _cachedUniqueSites;
   bool _isLoading = false;
   String? _error;
   String? _filterEngineerName;
@@ -26,33 +29,48 @@ class ScheduleProvider extends ChangeNotifier {
   bool _lastIsAdmin = false;
   String? _lastUserId;
 
+  void _invalidateFilterCache() {
+    _cachedFilteredSchedules = null;
+  }
+
+  void _invalidateAllCaches() {
+    _cachedFilteredSchedules = null;
+    _cachedUniqueEngineers = null;
+    _cachedUniqueSites = null;
+  }
+
   // ── Getters ──────────────────────────────────────────────────────────────
 
-  /// Returns the schedule list filtered by the current engineer-name and
-  /// site-name filters. Both filters are applied together when set.
+  /// Returns the cached schedule list filtered by the current engineer-name
+  /// and site-name filters so repeated per-cell lookups (e.g. TableCalendar) are O(1).
   List<ScheduleModel> get schedules {
-    List<ScheduleModel> filtered = List<ScheduleModel>.from(_schedules);
-
-    if (_filterEngineerName != null && _filterEngineerName!.isNotEmpty) {
-      filtered = filtered
-          .where(
-            (s) =>
-                s.engineerName.toLowerCase() ==
-                _filterEngineerName!.toLowerCase(),
-          )
-          .toList();
+    if (_cachedFilteredSchedules != null) {
+      return _cachedFilteredSchedules!;
+    }
+    final engFilter = _filterEngineerName?.trim().toLowerCase();
+    final siteFilter = _filterSiteName?.trim().toLowerCase();
+    if ((engFilter == null || engFilter.isEmpty) &&
+        (siteFilter == null || siteFilter.isEmpty)) {
+      _cachedFilteredSchedules = List.unmodifiable(_schedules);
+      return _cachedFilteredSchedules!;
     }
 
-    if (_filterSiteName != null && _filterSiteName!.isNotEmpty) {
-      filtered = filtered
-          .where(
-            (s) =>
-                s.siteName.toLowerCase() == _filterSiteName!.toLowerCase(),
-          )
-          .toList();
-    }
-
-    return filtered;
+    _cachedFilteredSchedules = List.unmodifiable(
+      _schedules.where((s) {
+        if (engFilter != null &&
+            engFilter.isNotEmpty &&
+            s.engineerName.toLowerCase() != engFilter) {
+          return false;
+        }
+        if (siteFilter != null &&
+            siteFilter.isNotEmpty &&
+            s.siteName.toLowerCase() != siteFilter) {
+          return false;
+        }
+        return true;
+      }),
+    );
+    return _cachedFilteredSchedules!;
   }
 
   List<ScheduleModel> get allSchedules => _schedules;
@@ -73,26 +91,35 @@ class ScheduleProvider extends ChangeNotifier {
 
   /// Distinct engineer names from both profiles (for admins) and schedules, sorted.
   List<String> get uniqueEngineerNames {
+    if (_cachedUniqueEngineers != null) {
+      return _cachedUniqueEngineers!;
+    }
     final names = <String>{};
     for (final p in _profiles) {
-      if (p.fullName.trim().isNotEmpty) {
-        names.add(p.fullName.trim());
+      final n = p.fullName.trim();
+      if (n.isNotEmpty) {
+        names.add(n);
       }
     }
     for (final s in _schedules) {
-      if (s.engineerName.trim().isNotEmpty) {
-        names.add(s.engineerName.trim());
+      final n = s.engineerName.trim();
+      if (n.isNotEmpty) {
+        names.add(n);
       }
     }
     final list = names.toList()..sort();
-    return list;
+    _cachedUniqueEngineers = List.unmodifiable(list);
+    return _cachedUniqueEngineers!;
   }
 
   /// Distinct site names from the unfiltered schedule list, sorted.
   List<String> get uniqueSiteNames {
-    final sites = _schedules.map((s) => s.siteName).toSet().toList();
-    sites.sort();
-    return sites;
+    if (_cachedUniqueSites != null) {
+      return _cachedUniqueSites!;
+    }
+    final sites = _schedules.map((s) => s.siteName).toSet().toList()..sort();
+    _cachedUniqueSites = List.unmodifiable(sites);
+    return _cachedUniqueSites!;
   }
 
   /// Checks if a schedule already exists for the given [engineerId] or [engineerName] on [date].
@@ -185,35 +212,68 @@ class ScheduleProvider extends ChangeNotifier {
 
   // ── Load methods ─────────────────────────────────────────────────────────
 
-  /// Loads schedules. Admins get all schedules; regular users get only their
-  /// own (identified by [userId]).
-  Future<void> loadSchedules({required bool isAdmin, String? userId}) async {
-    _isLoading = true;
-    _error = null;
+  /// Loads schedules, sites, and profiles in parallel. Admins get all schedules;
+  /// regular users get only their own (identified by [userId]).
+  Future<void> loadSchedules({
+    required bool isAdmin,
+    String? userId,
+    bool silent = false,
+  }) async {
+    if (!silent || _schedules.isEmpty) {
+      _isLoading = true;
+      _error = null;
+      notifyListeners();
+    }
     _lastIsAdmin = isAdmin;
     _lastUserId = userId;
-    notifyListeners();
 
     try {
-      try {
-        final fetchedSites = await _supabaseService.getScheduleSites();
+      final sitesFuture = _supabaseService
+          .getScheduleSites()
+          .catchError((_) => <String>[]);
+
+      if (isAdmin) {
+        final schedulesFuture = _repository.getAllSchedules();
+        final profilesFuture = _supabaseService
+            .getAllProfiles()
+            .catchError((_) => <ProfileModel>[]);
+
+        final results = await Future.wait([
+          sitesFuture,
+          schedulesFuture,
+          profilesFuture,
+        ]);
+
+        final fetchedSites = results[0] as List<String>;
         if (fetchedSites.isNotEmpty) {
           _scheduleSites = fetchedSites;
         }
-      } catch (_) {}
-
-      if (isAdmin) {
-        _schedules = await _repository.getAllSchedules();
-        try {
-          _profiles = await _supabaseService.getAllProfiles();
-        } catch (_) {}
+        _schedules = results[1] as List<ScheduleModel>;
+        final fetchedProfiles = results[2] as List<ProfileModel>;
+        if (fetchedProfiles.isNotEmpty) {
+          _profiles = fetchedProfiles;
+        }
       } else if (userId != null && userId.isNotEmpty) {
-        _schedules = await _repository.getSchedulesForUser(userId);
+        final results = await Future.wait([
+          sitesFuture,
+          _repository.getSchedulesForUser(userId),
+        ]);
+        final fetchedSites = results[0] as List<String>;
+        if (fetchedSites.isNotEmpty) {
+          _scheduleSites = fetchedSites;
+        }
+        _schedules = results[1] as List<ScheduleModel>;
         _profiles = [];
       } else {
+        final fetchedSites = await sitesFuture;
+        if (fetchedSites.isNotEmpty) {
+          _scheduleSites = fetchedSites;
+        }
         _schedules = [];
         _profiles = [];
       }
+      _error = null;
+      _invalidateAllCaches();
     } catch (e) {
       _error = e.toString();
     } finally {
@@ -347,23 +407,34 @@ class ScheduleProvider extends ChangeNotifier {
   // ── Filter methods ───────────────────────────────────────────────────────
 
   void setFilterEngineerName(String? name) {
+    if (_filterEngineerName == name) return;
     _filterEngineerName = name;
+    _invalidateFilterCache();
     notifyListeners();
   }
 
   void setFilterSiteName(String? site) {
+    if (_filterSiteName == site) return;
     _filterSiteName = site;
+    _invalidateFilterCache();
     notifyListeners();
   }
 
   void setFocusedDate(DateTime date) {
+    if (_focusedDate.year == date.year &&
+        _focusedDate.month == date.month &&
+        _focusedDate.day == date.day) {
+      return;
+    }
     _focusedDate = date;
     notifyListeners();
   }
 
   void clearFilters() {
+    if (_filterEngineerName == null && _filterSiteName == null) return;
     _filterEngineerName = null;
     _filterSiteName = null;
+    _invalidateFilterCache();
     notifyListeners();
   }
 
@@ -377,6 +448,7 @@ class ScheduleProvider extends ChangeNotifier {
     _focusedDate = DateTime.now();
     _lastIsAdmin = false;
     _lastUserId = null;
+    _invalidateAllCaches();
     notifyListeners();
   }
 

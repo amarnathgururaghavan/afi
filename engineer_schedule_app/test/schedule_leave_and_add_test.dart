@@ -90,7 +90,11 @@ class _FakeScheduleProvider extends ChangeNotifier implements ScheduleProvider {
       _items.map((e) => e.siteName).toSet().toList()..sort();
 
   @override
-  Future<void> loadSchedules({required bool isAdmin, String? userId}) async {}
+  Future<void> loadSchedules({
+    required bool isAdmin,
+    String? userId,
+    bool silent = false,
+  }) async {}
 
   @override
   Future<void> loadScheduleSites() async {}

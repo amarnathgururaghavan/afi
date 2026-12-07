@@ -42,6 +42,8 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
+  static final DateFormat _shareTimestampFormat = DateFormat('yyyyMMdd_HHmmss');
+
   MainMenu _mainMenu = MainMenu.maintenanceNotes;
   ScheduleSubTab _scheduleSubTab = ScheduleSubTab.weekly;
   int _zonalSubTab = 0;
@@ -55,7 +57,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _initializeData());
   }
 
-  /// Ensures user profile is hydrated, then loads initial data based on role.
+  /// Ensures user profile is hydrated, then loads initial notes & schedules in parallel.
   Future<void> _initializeData() async {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     if (authProvider.profile == null) {
@@ -63,15 +65,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
     if (!mounted) return;
 
-    // Initialize MaintenanceNotesProvider
     final notesProvider =
         Provider.of<MaintenanceNotesProvider>(context, listen: false);
-    notesProvider.initialize(
-      isAdmin: authProvider.isAdmin,
-      userId: authProvider.currentUserId,
-    );
 
-    await _loadSchedules();
+    await Future.wait([
+      notesProvider.initialize(
+        isAdmin: authProvider.isAdmin,
+        userId: authProvider.currentUserId,
+      ),
+      _loadSchedules(),
+    ]);
   }
 
   /// Loads schedules from the provider based on the user's role.
@@ -106,7 +109,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return;
       }
 
-      final timestamp = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
+      final timestamp = _shareTimestampFormat.format(DateTime.now());
       final viewLabel =
           _scheduleSubTab == ScheduleSubTab.weekly ? 'weekly' : 'monthly';
       final fileName = 'engineer_schedule_${viewLabel}_$timestamp.png';
@@ -166,9 +169,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final scheduleProvider =
         Provider.of<ScheduleProvider>(context, listen: false);
+    final notesProvider =
+        Provider.of<MaintenanceNotesProvider>(context, listen: false);
 
     await authProvider.signOut();
     scheduleProvider.reset();
+    notesProvider.reset();
 
     if (!mounted) return;
     Navigator.of(context).pushNamedAndRemoveUntil('/', (_) => false);
@@ -176,188 +182,197 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer2<AuthProvider, ScheduleProvider>(
-      builder: (context, auth, schedule, _) {
-        // Enforce role boundary: Field Engineers can access Schedule & Maintenance Notes
-        if (!auth.isAdmin &&
-            _mainMenu != MainMenu.schedule &&
-            _mainMenu != MainMenu.maintenanceNotes) {
-          _mainMenu = MainMenu.maintenanceNotes;
-        }
+    final auth = context.watch<AuthProvider>();
+    // Enforce role boundary: Field Engineers can access Schedule & Maintenance Notes
+    if (!auth.isAdmin &&
+        _mainMenu != MainMenu.schedule &&
+        _mainMenu != MainMenu.maintenanceNotes) {
+      _mainMenu = MainMenu.maintenanceNotes;
+    }
 
-        final displayName = auth.profile?.fullName.isNotEmpty == true
-            ? auth.profile!.fullName
-            : (auth.profile?.email ?? '');
+    final displayName = auth.profile?.fullName.isNotEmpty == true
+        ? auth.profile!.fullName
+        : (auth.profile?.email ?? '');
 
-        final bool canShare = _mainMenu == MainMenu.schedule &&
-            (_scheduleSubTab == ScheduleSubTab.weekly ||
-                _scheduleSubTab == ScheduleSubTab.monthly);
+    final bool canShare = _mainMenu == MainMenu.schedule &&
+        (_scheduleSubTab == ScheduleSubTab.weekly ||
+            _scheduleSubTab == ScheduleSubTab.monthly);
 
-        return Scaffold(
-          appBar: AppBar(
-            titleSpacing: 0,
-            leading: Builder(
-              builder: (ctx) => IconButton(
-                icon: const Icon(Icons.menu_rounded),
-                tooltip: 'Open Menu',
-                onPressed: () => Scaffold.of(ctx).openDrawer(),
-              ),
-            ),
-            title: Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: const Color(0xFF0B0F0D),
-                    border: Border.all(
-                      color: AppColors.accentSilver.withValues(alpha: 0.6),
-                      width: 1.2,
-                    ),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x33000000),
-                        blurRadius: 4,
-                        offset: Offset(0, 1.5),
-                      ),
-                    ],
-                  ),
-                  child: ClipOval(
-                    child: Image.asset(
-                      'assets/images/app_logo.jpg',
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const Icon(
-                        Icons.precision_manufacturing_rounded,
-                        color: AppColors.accentSilver,
-                        size: 22,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text(
-                        appName,
-                        style: TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.2,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (displayName.isNotEmpty)
-                        Text(
-                          _getViewTitle(auth.isAdmin),
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w400,
-                            color: Colors.white70,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                padding: const EdgeInsets.all(6),
-                icon: const Icon(Icons.refresh, size: 22),
-                tooltip: _getRefreshTooltip(),
-                onPressed: () {
-                  switch (_mainMenu) {
-                    case MainMenu.maintenanceNotes:
-                      context.read<MaintenanceNotesProvider>().loadNotes();
-                      break;
-                    case MainMenu.schedule:
-                      if (!schedule.isLoading) _loadSchedules();
-                      break;
-                    case MainMenu.myZonal:
-                      context.read<ZonalProvider>().initialize();
-                      break;
-                    case MainMenu.myDivision:
-                      context.read<DivisionProvider>().initialize();
-                      break;
-                    case MainMenu.admin:
-                      if (_adminSubTab == 1) {
-                        context
-                            .read<ScheduleProvider>()
-                            .loadScheduleSites()
-                            .catchError((_) {});
-                        context
-                            .read<ZonalProvider>()
-                            .loadSites()
-                            .catchError((_) {});
-                        context
-                            .read<DivisionProvider>()
-                            .loadSites()
-                            .catchError((_) {});
-                      } else {
-                        if (!schedule.isLoading) _loadSchedules();
-                      }
-                      break;
-                  }
-                },
-              ),
-              if (canShare)
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  constraints:
-                      const BoxConstraints(minWidth: 36, minHeight: 36),
-                  padding: const EdgeInsets.all(6),
-                  icon: _isSharing
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.share_outlined, size: 22),
-                  tooltip: 'Share Schedule',
-                  onPressed:
-                      (schedule.isLoading || _isSharing) ? null : _captureAndShare,
-                ),
-              const SizedBox(width: 8),
-            ],
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 0,
+        leading: Builder(
+          builder: (ctx) => IconButton(
+            icon: const Icon(Icons.menu_rounded),
+            tooltip: 'Open Menu',
+            onPressed: () => Scaffold.of(ctx).openDrawer(),
           ),
-          drawer: _buildDrawer(context, auth),
-          body: _buildBodyContent(auth, schedule),
-
-          // Floating Action Button: Add Schedule (shown ONLY in Schedule > All Schedules / My Schedules)
-          floatingActionButton: (_mainMenu == MainMenu.schedule &&
-                  _scheduleSubTab == ScheduleSubTab.all)
-              ? FloatingActionButton.extended(
-                  heroTag: 'fab_add_schedule_action',
-                  onPressed: () async {
-                    await AddScheduleScreen.show(
-                      context,
-                      initialDate: schedule.focusedDate,
-                    );
-                  },
-                  icon: const Icon(Icons.add_rounded, size: 20),
-                  label: const Text(
-                    'Add Schedule',
-                    style: TextStyle(fontWeight: FontWeight.w600),
+        ),
+        title: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: const Color(0xFF0B0F0D),
+                border: Border.all(
+                  color: AppColors.accentSilver.withValues(alpha: 0.6),
+                  width: 1.2,
+                ),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x33000000),
+                    blurRadius: 4,
+                    offset: Offset(0, 1.5),
                   ),
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  elevation: 3,
-                )
-              : null,
-        );
-      },
+                ],
+              ),
+              child: ClipOval(
+                child: Image.asset(
+                  'assets/images/app_logo.jpg',
+                  fit: BoxFit.cover,
+                  cacheWidth: 128,
+                  cacheHeight: 128,
+                  errorBuilder: (_, __, ___) => const Icon(
+                    Icons.precision_manufacturing_rounded,
+                    color: AppColors.accentSilver,
+                    size: 22,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    appName,
+                    style: TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.2,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (displayName.isNotEmpty)
+                    Text(
+                      _getViewTitle(auth.isAdmin),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w400,
+                        color: Colors.white70,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            padding: const EdgeInsets.all(6),
+            icon: const Icon(Icons.refresh, size: 22),
+            tooltip: _getRefreshTooltip(),
+            onPressed: () {
+              switch (_mainMenu) {
+                case MainMenu.maintenanceNotes:
+                  context.read<MaintenanceNotesProvider>().loadNotes();
+                  break;
+                case MainMenu.schedule:
+                  final sched = context.read<ScheduleProvider>();
+                  if (!sched.isLoading) _loadSchedules();
+                  break;
+                case MainMenu.myZonal:
+                  context.read<ZonalProvider>().initialize(forceRefresh: true);
+                  break;
+                case MainMenu.myDivision:
+                  context
+                      .read<DivisionProvider>()
+                      .initialize(forceRefresh: true);
+                  break;
+                case MainMenu.admin:
+                  if (_adminSubTab == 1) {
+                    context
+                        .read<ScheduleProvider>()
+                        .loadScheduleSites()
+                        .catchError((_) {});
+                    context
+                        .read<ZonalProvider>()
+                        .loadSites()
+                        .catchError((_) {});
+                    context
+                        .read<DivisionProvider>()
+                        .loadSites()
+                        .catchError((_) {});
+                  } else {
+                    final sched = context.read<ScheduleProvider>();
+                    if (!sched.isLoading) _loadSchedules();
+                  }
+                  break;
+              }
+            },
+          ),
+          if (canShare)
+            Selector<ScheduleProvider, bool>(
+              selector: (_, s) => s.isLoading,
+              builder: (context, isScheduleLoading, _) => IconButton(
+                visualDensity: VisualDensity.compact,
+                constraints:
+                    const BoxConstraints(minWidth: 36, minHeight: 36),
+                padding: const EdgeInsets.all(6),
+                icon: _isSharing
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.share_outlined, size: 22),
+                tooltip: 'Share Schedule',
+                onPressed: (isScheduleLoading || _isSharing)
+                    ? null
+                    : _captureAndShare,
+              ),
+            ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      drawer: _buildDrawer(context, auth),
+      body: _buildBodyContent(auth),
+
+      // Floating Action Button: Add Schedule (shown ONLY in Schedule > All Schedules / My Schedules)
+      floatingActionButton: (_mainMenu == MainMenu.schedule &&
+              _scheduleSubTab == ScheduleSubTab.all)
+          ? FloatingActionButton.extended(
+              heroTag: 'fab_add_schedule_action',
+              onPressed: () async {
+                final focusedDate =
+                    context.read<ScheduleProvider>().focusedDate;
+                await AddScheduleScreen.show(
+                  context,
+                  initialDate: focusedDate,
+                );
+              },
+              icon: const Icon(Icons.add_rounded, size: 20),
+              label: const Text(
+                'Add Schedule',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              elevation: 3,
+            )
+          : null,
     );
   }
 
@@ -410,7 +425,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   /// Builds the main body content based on the selected Menu.
-  Widget _buildBodyContent(AuthProvider auth, ScheduleProvider schedule) {
+  Widget _buildBodyContent(AuthProvider auth) {
     // Role protection: Engineers can access Schedule and Maintenance Notes
     if (!auth.isAdmin &&
         _mainMenu != MainMenu.schedule &&
@@ -420,32 +435,39 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     switch (_mainMenu) {
       case MainMenu.schedule:
-        return Column(
-          children: [
-            // Admin Filter Bar on Monthly View
-            if (auth.isAdmin && _scheduleSubTab == ScheduleSubTab.monthly)
-              const FilterBar(),
+        final bool useScreenshot = _scheduleSubTab == ScheduleSubTab.weekly ||
+            _scheduleSubTab == ScheduleSubTab.monthly;
+        return Consumer<ScheduleProvider>(
+          builder: (context, schedule, _) {
+            final scheduleChild = Container(
+              color: AppColors.background,
+              child: Column(
+                children: [
+                  _buildCaptureBanner(auth, schedule),
+                  Expanded(child: _buildActiveScheduleSubView()),
+                ],
+              ),
+            );
 
-            // Schedule View with Screenshot wrapper
-            Expanded(
-              child: schedule.isLoading
-                  ? const Center(child: CircularProgressIndicator())
-                  : schedule.error != null
-                      ? _buildErrorView(schedule.error!)
-                      : Screenshot(
-                          controller: _screenshotController,
-                          child: Container(
-                            color: AppColors.background,
-                            child: Column(
-                              children: [
-                                _buildCaptureBanner(auth, schedule),
-                                Expanded(child: _buildActiveScheduleSubView()),
-                              ],
-                            ),
-                          ),
-                        ),
-            ),
-          ],
+            return Column(
+              children: [
+                if (auth.isAdmin && _scheduleSubTab == ScheduleSubTab.monthly)
+                  const FilterBar(),
+                Expanded(
+                  child: schedule.isLoading
+                      ? const Center(child: CircularProgressIndicator())
+                      : schedule.error != null
+                          ? _buildErrorView(schedule.error!)
+                          : useScreenshot
+                              ? Screenshot(
+                                  controller: _screenshotController,
+                                  child: scheduleChild,
+                                )
+                              : scheduleChild,
+                ),
+              ],
+            );
+          },
         );
 
       case MainMenu.maintenanceNotes:
@@ -617,6 +639,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         child: Image.asset(
                           'assets/images/app_logo.jpg',
                           fit: BoxFit.cover,
+                          cacheWidth: 160,
+                          cacheHeight: 160,
                           errorBuilder: (_, __, ___) => CircleAvatar(
                             backgroundColor: AppColors.forestMint,
                             child: Text(

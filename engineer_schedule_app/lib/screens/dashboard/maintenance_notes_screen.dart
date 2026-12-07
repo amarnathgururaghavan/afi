@@ -23,8 +23,9 @@ class MaintenanceNotesScreen extends StatefulWidget {
 }
 
 class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
+  static final DateFormat _dateFormat = DateFormat('dd MMM yyyy, hh:mm a');
+
   final TextEditingController _searchController = TextEditingController();
-  final DateFormat _dateFormat = DateFormat('dd MMM yyyy, hh:mm a');
 
   @override
   void initState() {
@@ -1047,16 +1048,17 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
 
           // ── Complaints List Inside Group ──────────────────────────────────
           if (isExpanded)
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
+            Padding(
               padding: const EdgeInsets.all(12),
-              itemCount: group.notes.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 8),
-              itemBuilder: (context, noteIndex) {
-                final note = group.notes[noteIndex];
-                return _buildComplaintItemCard(note);
-              },
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (int i = 0; i < group.notes.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 8),
+                    _buildComplaintItemCard(group.notes[i]),
+                  ],
+                ],
+              ),
             ),
         ],
       ),

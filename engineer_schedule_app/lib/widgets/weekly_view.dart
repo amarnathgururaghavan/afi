@@ -31,6 +31,11 @@ class WeeklyView extends StatefulWidget {
 }
 
 class _WeeklyViewState extends State<WeeklyView> {
+  static final DateFormat _headerStartFormat = DateFormat('dd MMM');
+  static final DateFormat _headerEndFormat = DateFormat('dd MMM, yyyy');
+  static final DateFormat _rowDateFormat = DateFormat('dd-MM-yyyy, EEE');
+  static final DateFormat _fileTimestampFormat = DateFormat('yyyyMMdd_HHmmss');
+
   final ScreenshotController _cardScreenshotController = ScreenshotController();
   bool _isSharingCard = false;
   String? _selectedEngineerOverride;
@@ -75,7 +80,7 @@ class _WeeklyViewState extends State<WeeklyView> {
         return;
       }
 
-      final timestamp = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
+      final timestamp = _fileTimestampFormat.format(DateTime.now());
       final safeEng = engineerName.replaceAll(RegExp(r'\s+'), '_');
       final fileName = 'weekly_schedule_${safeEng}_$timestamp.png';
 
@@ -125,8 +130,8 @@ class _WeeklyViewState extends State<WeeklyView> {
       (i) => monday.add(Duration(days: i)),
     );
 
-    final headerStart = DateFormat('dd MMM').format(weekDays.first);
-    final headerEnd = DateFormat('dd MMM, yyyy').format(weekDays.last);
+    final headerStart = _headerStartFormat.format(weekDays.first);
+    final headerEnd = _headerEndFormat.format(weekDays.last);
     final weekRangeText = '$headerStart – $headerEnd';
 
     // Schedules for this week
@@ -607,7 +612,7 @@ class _WeeklyViewState extends State<WeeklyView> {
         else
           ...activeSchedules.map((schedule) {
             final day = schedule.scheduleDate;
-            final dateText = DateFormat('dd-MM-yyyy, EEE').format(day);
+            final dateText = _rowDateFormat.format(day);
             final siteName = schedule.siteName.trim().toUpperCase();
             final isLeave = schedule.isLeave;
             final isToday = day.year == today.year &&

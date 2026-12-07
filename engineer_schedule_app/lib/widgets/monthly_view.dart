@@ -21,6 +21,9 @@ class MonthlyView extends StatefulWidget {
 }
 
 class _MonthlyViewState extends State<MonthlyView> {
+  static final DateFormat _confirmDateFormat = DateFormat('dd-MM-yyyy (EEE)');
+  static final DateFormat _headerDateFormat = DateFormat('EEEE, MMMM d, y');
+
   late DateTime _selectedDay;
 
   @override
@@ -50,7 +53,7 @@ class _MonthlyViewState extends State<MonthlyView> {
         content: Text(
           'Are you sure you want to delete the schedule for '
           '${schedule.engineerName} at ${schedule.siteName} on '
-          '${DateFormat('dd-MM-yyyy (EEE)').format(schedule.scheduleDate)}?',
+          '${_confirmDateFormat.format(schedule.scheduleDate)}?',
         ),
         actions: [
           TextButton(
@@ -93,6 +96,9 @@ class _MonthlyViewState extends State<MonthlyView> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final scheduleProvider = context.watch<ScheduleProvider>();
+    final auth = context.watch<AuthProvider>();
+    final currentUserId = auth.currentUserId;
+    final currentName = auth.profile?.fullName.trim().toLowerCase() ?? '';
 
     final focusedDay = scheduleProvider.focusedDate;
     final selectedSchedules =
@@ -200,7 +206,7 @@ class _MonthlyViewState extends State<MonthlyView> {
             children: [
               Expanded(
                 child: Text(
-                  DateFormat('EEEE, MMMM d, y').format(_selectedDay),
+                  _headerDateFormat.format(_selectedDay),
                   style: theme.textTheme.titleSmall?.copyWith(
                     color: AppColors.primary,
                     fontWeight: FontWeight.w700,
@@ -264,12 +270,12 @@ class _MonthlyViewState extends State<MonthlyView> {
                       const SizedBox(height: AppSpacing.xs),
                   itemBuilder: (context, index) {
                     final schedule = selectedSchedules[index];
-                    final auth = context.watch<AuthProvider>();
-                    final currentUserId = auth.currentUserId;
-                    final currentName = auth.profile?.fullName.trim().toLowerCase() ?? '';
                     final canManage = auth.isAdmin ||
-                        (currentUserId.isNotEmpty && schedule.userId == currentUserId) ||
-                        (currentName.isNotEmpty && schedule.engineerName.trim().toLowerCase() == currentName);
+                        (currentUserId.isNotEmpty &&
+                            schedule.userId == currentUserId) ||
+                        (currentName.isNotEmpty &&
+                            schedule.engineerName.trim().toLowerCase() ==
+                                currentName);
 
                     return ScheduleCard(
                       schedule: schedule,

@@ -121,6 +121,8 @@ class _CashVerificationForm extends StatefulWidget {
 }
 
 class _CashVerificationFormState extends State<_CashVerificationForm> {
+  static final DateFormat _entryDateFormat = DateFormat('dd MMM yyyy');
+
   final TextEditingController _remarksCtrl = TextEditingController();
 
   // Controllers per nozzle
@@ -258,7 +260,7 @@ class _CashVerificationFormState extends State<_CashVerificationForm> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(
-                                DateFormat('dd MMM yyyy').format(zonal.cashEntryDate),
+                                _entryDateFormat.format(zonal.cashEntryDate),
                                 style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                               ),
                               const Icon(Icons.calendar_month, size: 16, color: AppColors.primary),
@@ -821,6 +823,8 @@ class _CashVerificationFormState extends State<_CashVerificationForm> {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 class _CashVerificationHistory extends StatelessWidget {
+  static final DateFormat _historyDateFormat = DateFormat('dd MMM yyyy');
+
   final ZonalProvider zonal;
   const _CashVerificationHistory({required this.zonal});
 
@@ -888,7 +892,7 @@ class _CashVerificationHistory extends StatelessWidget {
               ),
             ),
             title: Text(
-              '${DateFormat('dd MMM yyyy').format(item.entryDate)}  •  ${item.entryTime}',
+              '${_historyDateFormat.format(item.entryDate)}  •  ${item.entryTime}',
               style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
             ),
             subtitle: Text(

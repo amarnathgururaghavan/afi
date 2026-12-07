@@ -9,6 +9,8 @@ import '../utils/constants.dart';
 /// Shows the engineer name, formatted date, site name, and a date-based status
 /// badge, with an optional admin popup menu for editing and deleting.
 class ScheduleCard extends StatelessWidget {
+  static final DateFormat _cardDateFormat = DateFormat('E, MMM d, y');
+
   final ScheduleModel schedule;
   final bool isAdmin;
   final bool canManage;
@@ -33,8 +35,7 @@ class ScheduleCard extends StatelessWidget {
         ? schedule.engineerName[0].toUpperCase()
         : '?';
 
-    final String formattedDate =
-        DateFormat('E, MMM d, y').format(schedule.scheduleDate);
+    final String formattedDate = _cardDateFormat.format(schedule.scheduleDate);
 
     final _ScheduleStatus status = _computeStatus(schedule.scheduleDate);
 

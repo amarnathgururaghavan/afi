@@ -87,6 +87,9 @@ class ZonalProvider extends ChangeNotifier {
   final ZonalService _service;
   final bool _loadCashHistory;
   RealtimeChannel? _subscription;
+  Timer? _realtimeDebounce;
+  bool _isInitializing = false;
+  bool _hasInitialized = false;
 
   ZonalProvider({
     ZonalService? service,
@@ -113,6 +116,8 @@ class ZonalProvider extends ChangeNotifier {
   List<Site> _sites;
 
   List<MaintenanceComplaint> _allComplaints = [];
+  List<MaintenanceComplaint>? _cachedFilteredComplaints;
+  Map<String, SiteBreakdown>? _cachedBreakdowns;
 
   // Filters
   String _filterSiteId = 'ALL';
@@ -131,6 +136,13 @@ class ZonalProvider extends ChangeNotifier {
   List<CashVerification> _history = [];
   bool _isSubmittingCash = false;
 
+  void _invalidateComplaintsCache({bool includeBreakdowns = false}) {
+    _cachedFilteredComplaints = null;
+    if (includeBreakdowns) {
+      _cachedBreakdowns = null;
+    }
+  }
+
   void _initNozzles() {
     for (final name in nozzleNames) {
       _nozzleForms[name] = NozzleFormState();
@@ -147,44 +159,87 @@ class ZonalProvider extends ChangeNotifier {
   String get searchQuery => _searchQuery;
 
   List<MaintenanceComplaint> get filteredComplaints {
-    return _allComplaints.where((c) {
-      if (_filterSiteId != 'ALL' && c.siteId != _filterSiteId) return false;
-      if (_filterPriority != 'ALL' && c.priority != _filterPriority) return false;
-      if (_filterStatus != 'ALL' && c.status != _filterStatus) return false;
+    if (_cachedFilteredComplaints != null) {
+      return _cachedFilteredComplaints!;
+    }
+    final q = _searchQuery.toLowerCase().trim();
+    final hasQuery = q.isNotEmpty;
+    if (_filterSiteId == 'ALL' &&
+        _filterPriority == 'ALL' &&
+        _filterStatus == 'ALL' &&
+        !hasQuery) {
+      _cachedFilteredComplaints = List.unmodifiable(_allComplaints);
+      return _cachedFilteredComplaints!;
+    }
 
-      if (_searchQuery.trim().isNotEmpty) {
-        final q = _searchQuery.toLowerCase().trim();
-        final matchEquipment = c.equipment.toLowerCase().contains(q);
-        final matchCategory = c.category.toLowerCase().contains(q);
-        final matchProblem = c.problem.toLowerCase().contains(q);
-        final matchId = c.id.toLowerCase().contains(q);
-        if (!matchEquipment &&
-            !matchCategory &&
-            !matchProblem &&
-            !matchId) {
+    _cachedFilteredComplaints = List.unmodifiable(
+      _allComplaints.where((c) {
+        if (_filterSiteId != 'ALL' && c.siteId != _filterSiteId) return false;
+        if (_filterPriority != 'ALL' && c.priority != _filterPriority) {
           return false;
         }
-      }
-      return true;
-    }).toList();
+        if (_filterStatus != 'ALL' && c.status != _filterStatus) return false;
+
+        if (hasQuery) {
+          final matchEquipment = c.equipment.toLowerCase().contains(q);
+          final matchCategory = c.category.toLowerCase().contains(q);
+          final matchProblem = c.problem.toLowerCase().contains(q);
+          final matchId = c.id.toLowerCase().contains(q);
+          if (!matchEquipment &&
+              !matchCategory &&
+              !matchProblem &&
+              !matchId) {
+            return false;
+          }
+        }
+        return true;
+      }),
+    );
+    return _cachedFilteredComplaints!;
   }
 
   SiteBreakdown getSiteBreakdown(String siteId, String defaultName) {
-    final list = _allComplaints.where((c) => c.siteId == siteId);
-    final total = list.length;
-    final pending = list.where((c) => c.status == 'Pending').length;
-    final inProgress = list.where((c) => c.status == 'In Progress').length;
-    final completed = list.where((c) => c.status == 'Completed').length;
-    final critical = list.where((c) => c.isCritical && c.status != 'Completed').length;
+    if (_cachedBreakdowns == null) {
+      final Map<String, ({int total, int pending, int inProgress, int completed, int critical})>
+          counts = {};
+      for (final c in _allComplaints) {
+        final prev = counts[c.siteId] ??
+            (total: 0, pending: 0, inProgress: 0, completed: 0, critical: 0);
+        counts[c.siteId] = (
+          total: prev.total + 1,
+          pending: prev.pending + (c.status == 'Pending' ? 1 : 0),
+          inProgress: prev.inProgress + (c.status == 'In Progress' ? 1 : 0),
+          completed: prev.completed + (c.status == 'Completed' ? 1 : 0),
+          critical:
+              prev.critical + (c.isCritical && c.status != 'Completed' ? 1 : 0),
+        );
+      }
+      _cachedBreakdowns = {
+        for (final entry in counts.entries)
+          entry.key: SiteBreakdown(
+            siteId: entry.key,
+            siteName: entry.key,
+            total: entry.value.total,
+            pending: entry.value.pending,
+            inProgress: entry.value.inProgress,
+            completed: entry.value.completed,
+            critical: entry.value.critical,
+          ),
+      };
+    }
 
+    final found = _cachedBreakdowns![siteId];
+    if (found == null) {
+      return SiteBreakdown(siteId: siteId, siteName: defaultName);
+    }
     return SiteBreakdown(
       siteId: siteId,
       siteName: defaultName,
-      total: total,
-      pending: pending,
-      inProgress: inProgress,
-      completed: completed,
-      critical: critical,
+      total: found.total,
+      pending: found.pending,
+      inProgress: found.inProgress,
+      completed: found.completed,
+      critical: found.critical,
     );
   }
 
@@ -226,27 +281,53 @@ class ZonalProvider extends ChangeNotifier {
 
   // ─── Initialization & Loading ───────────────────────────────────────────────
 
-  Future<void> initialize() async {
-    _isLoading = true;
-    _error = null;
-    notifyListeners();
+  Future<void> initialize({bool forceRefresh = false}) async {
+    if (_isInitializing) return;
+    if (_hasInitialized && !forceRefresh) return;
+    _isInitializing = true;
+
+    if (!_hasInitialized && _allComplaints.isEmpty) {
+      _isLoading = true;
+      _error = null;
+      notifyListeners();
+    }
 
     try {
-      final fetchedSites = await _service.fetchSites();
+      final sitesFuture = _service.fetchSites();
+      final complaintsFuture = _service.fetchComplaints();
+      final historyFuture = _loadCashHistory
+          ? _service
+              .fetchVerificationHistory()
+              .catchError((_) => <CashVerification>[])
+          : Future.value(<CashVerification>[]);
+
+      final results = await Future.wait([
+        sitesFuture,
+        complaintsFuture,
+        historyFuture,
+      ]);
+
+      final fetchedSites = results[0] as List<Site>;
       if (fetchedSites.isNotEmpty || !_loadCashHistory) {
         _sites = fetchedSites;
         if (_sites.isNotEmpty && !_sites.any((s) => s.id == _cashSiteId)) {
           _cashSiteId = _sites.first.id;
         }
       }
-      await loadComplaints();
+      _allComplaints = results[1] as List<MaintenanceComplaint>;
+      _invalidateComplaintsCache(includeBreakdowns: true);
       if (_loadCashHistory) {
-        await loadHistory();
+        _history = results[2] as List<CashVerification>;
       }
-      _setupRealtime();
+      _error = null;
+      if (_subscription == null) {
+        _setupRealtime();
+      }
+      _hasInitialized = true;
     } catch (e) {
       _error = e.toString();
     } finally {
+      _isInitializing = false;
       _isLoading = false;
       notifyListeners();
     }
@@ -301,6 +382,7 @@ class ZonalProvider extends ChangeNotifier {
       _cashSiteId = _sites.first.id;
     }
     _allComplaints.removeWhere((c) => c.siteId == normalized);
+    _invalidateComplaintsCache(includeBreakdowns: true);
     _history.removeWhere((h) => h.siteId == normalized);
     notifyListeners();
   }
@@ -309,7 +391,10 @@ class ZonalProvider extends ChangeNotifier {
     _subscription?.unsubscribe();
     try {
       _subscription = _service.subscribeToComplaints(() {
-        loadComplaints(silent: true);
+        _realtimeDebounce?.cancel();
+        _realtimeDebounce = Timer(const Duration(milliseconds: 300), () {
+          loadComplaints(silent: true);
+        });
       });
     } catch (e) {
       debugPrint('Realtime subscription not available or failed: $e');
@@ -324,6 +409,7 @@ class ZonalProvider extends ChangeNotifier {
 
     try {
       _allComplaints = await _service.fetchComplaints();
+      _invalidateComplaintsCache(includeBreakdowns: true);
       _error = null;
     } catch (e) {
       _error = e.toString();
@@ -347,30 +433,45 @@ class ZonalProvider extends ChangeNotifier {
   // ─── Filter Mutators ────────────────────────────────────────────────────────
 
   void setFilterSite(String siteId) {
+    if (_filterSiteId == siteId) return;
     _filterSiteId = siteId;
+    _invalidateComplaintsCache();
     notifyListeners();
   }
 
   void setFilterPriority(String priority) {
+    if (_filterPriority == priority) return;
     _filterPriority = priority;
+    _invalidateComplaintsCache();
     notifyListeners();
   }
 
   void setFilterStatus(String status) {
+    if (_filterStatus == status) return;
     _filterStatus = status;
+    _invalidateComplaintsCache();
     notifyListeners();
   }
 
   void setSearchQuery(String query) {
+    if (_searchQuery == query) return;
     _searchQuery = query;
+    _invalidateComplaintsCache();
     notifyListeners();
   }
 
   void clearFilters() {
+    if (_filterSiteId == 'ALL' &&
+        _filterPriority == 'ALL' &&
+        _filterStatus == 'ALL' &&
+        _searchQuery.isEmpty) {
+      return;
+    }
     _filterSiteId = 'ALL';
     _filterPriority = 'ALL';
     _filterStatus = 'ALL';
     _searchQuery = '';
+    _invalidateComplaintsCache();
     notifyListeners();
   }
 
@@ -402,6 +503,7 @@ class ZonalProvider extends ChangeNotifier {
         createdAt: complaint.createdAt,
         updatedAt: DateTime.now(),
       );
+      _invalidateComplaintsCache(includeBreakdowns: true);
       notifyListeners();
     }
 
@@ -409,6 +511,7 @@ class ZonalProvider extends ChangeNotifier {
       final updated = await _service.updateComplaintStatus(complaint.id, next);
       if (index != -1) {
         _allComplaints[index] = updated;
+        _invalidateComplaintsCache(includeBreakdowns: true);
         notifyListeners();
       }
     } catch (e) {
@@ -423,6 +526,7 @@ class ZonalProvider extends ChangeNotifier {
     try {
       final newComplaint = await _service.insertComplaint(data);
       _allComplaints.insert(0, newComplaint);
+      _invalidateComplaintsCache(includeBreakdowns: true);
       _error = null;
     } catch (e) {
       _error = 'Failed to add complaint: $e';
@@ -441,6 +545,7 @@ class ZonalProvider extends ChangeNotifier {
       final idx = _allComplaints.indexWhere((c) => c.id == id);
       if (idx != -1) {
         _allComplaints[idx] = updated;
+        _invalidateComplaintsCache(includeBreakdowns: true);
       }
       _error = null;
     } catch (e) {
@@ -454,6 +559,7 @@ class ZonalProvider extends ChangeNotifier {
 
   Future<void> deleteComplaint(String id) async {
     _allComplaints.removeWhere((c) => c.id == id);
+    _invalidateComplaintsCache(includeBreakdowns: true);
     notifyListeners();
 
     try {
@@ -595,6 +701,7 @@ class ZonalProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _realtimeDebounce?.cancel();
     _subscription?.unsubscribe();
     super.dispose();
   }
