@@ -181,37 +181,39 @@ class ScheduleCard extends StatelessWidget {
                           }
                         },
                         itemBuilder: (context) => [
-                          PopupMenuItem(
-                            value: _CardAction.edit,
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.edit_outlined,
-                                  size: 20,
-                                  color: colorScheme.onSurface,
-                                ),
-                                const SizedBox(width: AppSpacing.sm),
-                                const Text('Edit'),
-                              ],
+                          if (onEdit != null || (isAdmin && !canManage && onDelete == null))
+                            PopupMenuItem(
+                              value: _CardAction.edit,
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.edit_outlined,
+                                    size: 20,
+                                    color: colorScheme.onSurface,
+                                  ),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  const Text('Edit'),
+                                ],
+                              ),
                             ),
-                          ),
-                          PopupMenuItem(
-                            value: _CardAction.delete,
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.delete_outline,
-                                  size: 20,
-                                  color: colorScheme.error,
-                                ),
-                                const SizedBox(width: AppSpacing.sm),
-                                Text(
-                                  'Delete',
-                                  style: TextStyle(color: colorScheme.error),
-                                ),
-                              ],
+                          if (onDelete != null || (isAdmin && !canManage && onEdit == null))
+                            PopupMenuItem(
+                              value: _CardAction.delete,
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.delete_outline,
+                                    size: 20,
+                                    color: colorScheme.error,
+                                  ),
+                                  const SizedBox(width: AppSpacing.sm),
+                                  Text(
+                                    'Delete',
+                                    style: TextStyle(color: colorScheme.error),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
                         ],
                       ),
                     ],

@@ -213,17 +213,7 @@ class _LoginScreenState extends State<LoginScreen>
                 letterSpacing: 1.5,
               ),
             ),
-            const SizedBox(height: 2),
-            const Text(
-              'AADHYA FLUID INDUSTRIES',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: AppColors.accentLight,
-                letterSpacing: 1.0,
-              ),
-            ),
-            const SizedBox(height: 2),
+            const SizedBox(height: 4),
             Text(
               'ENGINEERING FLOW SOLUTIONS',
               style: TextStyle(

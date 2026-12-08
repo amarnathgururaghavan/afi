@@ -2,28 +2,36 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/profile_model.dart';
+import '../models/user_permissions_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/schedule_provider.dart';
 import '../services/supabase_service.dart';
 import '../utils/constants.dart';
 
-/// Modern User Management screen for Admins to view all users,
-/// create new users/engineers, and delete accounts.
+/// User Management view inside Admin Menu > Users.
+/// Shows user names cleanly (without position titles) and lets authorized
+/// managers configure per-tab multi-select `View`, `Edit`, and `Delete` access
+/// for every user across all application tabs.
 class UserManagementView extends StatefulWidget {
-  const UserManagementView({super.key});
+  final SupabaseService? supabaseService;
+
+  const UserManagementView({super.key, this.supabaseService});
 
   @override
   State<UserManagementView> createState() => _UserManagementViewState();
 }
 
 class _UserManagementViewState extends State<UserManagementView> {
-  final SupabaseService _supabaseService = SupabaseService();
+  late final SupabaseService _supabaseService =
+      widget.supabaseService ?? SupabaseService();
   final TextEditingController _searchController = TextEditingController();
 
   List<ProfileModel> _users = [];
   bool _isLoading = true;
   String? _error;
   String _searchQuery = '';
+  final Set<String> _savingUserIds = {};
+  final Set<String> _collapsedUserIds = {};
 
   @override
   void initState() {
@@ -53,9 +61,87 @@ class _UserManagementViewState extends State<UserManagementView> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = e.toString().replaceAll('Exception: ', '');
         _isLoading = false;
       });
+    }
+  }
+
+  Future<void> _applyPermissions(
+    ProfileModel user,
+    UserPermissions nextPermissions, {
+    required String currentUserId,
+  }) async {
+    // Guard against current user locking themselves out of Admin > Users
+    var resolved = nextPermissions;
+    if (user.id == currentUserId &&
+        (!resolved.canView(AppTab.adminUsers) ||
+            !resolved.canEdit(AppTab.adminUsers))) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'You cannot remove your own Admin • Users View/Edit access.',
+            ),
+            backgroundColor: AppColors.warning,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      resolved = resolved.toggleAction(
+        AppTab.adminUsers,
+        view: true,
+        edit: true,
+      );
+      if (resolved == user.effectivePermissions) return;
+    }
+
+    final idx = _users.indexWhere((u) => u.id == user.id);
+    if (idx == -1) return;
+
+    final previous = _users[idx];
+    setState(() {
+      _savingUserIds.add(user.id);
+      _users = List<ProfileModel>.from(_users)
+        ..[idx] = user.copyWith(permissions: resolved);
+    });
+
+    try {
+      final saved = await _supabaseService.updateUserPermissions(
+        userId: user.id,
+        permissions: resolved,
+      );
+      if (!mounted) return;
+      final newIdx = _users.indexWhere((u) => u.id == user.id);
+      if (newIdx != -1) {
+        setState(() {
+          _users = List<ProfileModel>.from(_users)..[newIdx] = saved;
+        });
+      }
+      if (user.id == currentUserId) {
+        context.read<AuthProvider>().updateProfileLocally(saved);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final revertIdx = _users.indexWhere((u) => u.id == user.id);
+      if (revertIdx != -1) {
+        setState(() {
+          _users = List<ProfileModel>.from(_users)..[revertIdx] = previous;
+        });
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Failed to update permissions: ${e.toString().replaceAll('Exception: ', '')}',
+          ),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _savingUserIds.remove(user.id));
+      }
     }
   }
 
@@ -64,7 +150,7 @@ class _UserManagementViewState extends State<UserManagementView> {
     final nameController = TextEditingController();
     final emailController = TextEditingController();
     final passwordController = TextEditingController();
-    String selectedRole = 'user'; // 'user' (Engineer) or 'admin'
+    UserPermissions draftPermissions = UserPermissions.standardDefault();
     bool obscurePassword = true;
     bool isSubmitting = false;
     String? dialogError;
@@ -95,7 +181,6 @@ class _UserManagementViewState extends State<UserManagementView> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // Handle
                       Center(
                         child: Container(
                           width: 40,
@@ -108,7 +193,6 @@ class _UserManagementViewState extends State<UserManagementView> {
                         ),
                       ),
 
-                      // Title
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -139,7 +223,6 @@ class _UserManagementViewState extends State<UserManagementView> {
                       ),
                       const SizedBox(height: 16),
 
-                      // Full Name
                       TextFormField(
                         controller: nameController,
                         textCapitalization: TextCapitalization.words,
@@ -158,15 +241,14 @@ class _UserManagementViewState extends State<UserManagementView> {
                           return null;
                         },
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 12),
 
-                      // Email
                       TextFormField(
                         controller: emailController,
                         keyboardType: TextInputType.emailAddress,
                         decoration: InputDecoration(
                           labelText: 'Email Address *',
-                          hintText: 'e.g. engineer@afifluids.com',
+                          hintText: 'e.g. user@company.com',
                           prefixIcon: const Icon(Icons.email_outlined),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(10),
@@ -182,9 +264,8 @@ class _UserManagementViewState extends State<UserManagementView> {
                           return null;
                         },
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 12),
 
-                      // Password
                       TextFormField(
                         controller: passwordController,
                         obscureText: obscurePassword,
@@ -216,42 +297,82 @@ class _UserManagementViewState extends State<UserManagementView> {
                           return null;
                         },
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 16),
 
-                      // Role Selector
-                      const Text(
-                        'Account Role',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      SegmentedButton<String>(
-                        segments: const [
-                          ButtonSegment<String>(
-                            value: 'user',
-                            label: Text('Engineer'),
-                            icon: Icon(Icons.engineering_rounded, size: 18),
+                      // Tab Permissions Presets + Multi-Select Matrix
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Tab Access & Permissions',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primary,
+                            ),
                           ),
-                          ButtonSegment<String>(
-                            value: 'admin',
-                            label: Text('Admin'),
-                            icon: Icon(Icons.admin_panel_settings_rounded,
-                                size: 18),
+                          Wrap(
+                            spacing: 6,
+                            children: [
+                              _PresetMiniChip(
+                                label: 'Standard',
+                                onTap: () => setModalState(() {
+                                  draftPermissions =
+                                      UserPermissions.standardDefault();
+                                }),
+                              ),
+                              _PresetMiniChip(
+                                label: 'All Access',
+                                onTap: () => setModalState(() {
+                                  draftPermissions =
+                                      UserPermissions.allAccess();
+                                }),
+                              ),
+                            ],
                           ),
                         ],
-                        selected: {selectedRole},
-                        onSelectionChanged: (newSel) {
-                          setModalState(() {
-                            selectedRole = newSel.first;
-                          });
-                        },
                       ),
-                      const SizedBox(height: 22),
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceSilver,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.silverLight),
+                        ),
+                        child: Column(
+                          children: [
+                            for (int i = 0; i < AppTab.values.length; i++) ...[
+                              if (i > 0)
+                                const Divider(
+                                  height: 10,
+                                  color: AppColors.silverLight,
+                                ),
+                              _PermissionTabRow(
+                                tab: AppTab.values[i],
+                                permission:
+                                    draftPermissions.forTab(AppTab.values[i]),
+                                enabled: true,
+                                onToggleView: (next) => setModalState(() {
+                                  draftPermissions = draftPermissions
+                                      .toggleAction(AppTab.values[i], view: next);
+                                }),
+                                onToggleEdit: (next) => setModalState(() {
+                                  draftPermissions = draftPermissions
+                                      .toggleAction(AppTab.values[i], edit: next);
+                                }),
+                                onToggleDelete: (next) => setModalState(() {
+                                  draftPermissions = draftPermissions
+                                      .toggleAction(AppTab.values[i],
+                                          delete: next);
+                                }),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
 
-                      // Error banner if any
                       if (dialogError != null) ...[
                         Container(
                           padding: const EdgeInsets.all(10),
@@ -286,7 +407,6 @@ class _UserManagementViewState extends State<UserManagementView> {
                         const SizedBox(height: 14),
                       ],
 
-                      // Submit Button
                       FilledButton(
                         onPressed: isSubmitting
                             ? null
@@ -299,40 +419,45 @@ class _UserManagementViewState extends State<UserManagementView> {
 
                                 final nav = Navigator.of(ctx);
                                 final messenger = ScaffoldMessenger.of(context);
+                                final hasAdminTabs = draftPermissions
+                                        .canEdit(AppTab.adminUsers) ||
+                                    draftPermissions.canEdit(AppTab.adminSites);
                                 try {
                                   await _supabaseService.adminCreateUser(
                                     email: emailController.text.trim(),
                                     password: passwordController.text,
                                     fullName: nameController.text.trim(),
-                                    role: selectedRole,
+                                    role: hasAdminTabs ? 'admin' : 'user',
+                                    permissions: draftPermissions,
                                   );
 
-                                  final createdEmail = emailController.text.trim();
-                                  final createdPassword = passwordController.text;
-                                  final createdName = nameController.text.trim();
+                                  final createdEmail =
+                                      emailController.text.trim();
+                                  final createdPassword =
+                                      passwordController.text;
+                                  final createdName =
+                                      nameController.text.trim();
 
                                   if (!mounted) return;
                                   nav.pop();
                                   messenger.showSnackBar(
                                     const SnackBar(
-                                      content:
-                                          Text('User created successfully!'),
+                                      content: Text('User created successfully!'),
                                       backgroundColor: AppColors.success,
                                       behavior: SnackBarBehavior.floating,
                                     ),
                                   );
                                   await _loadUsers();
                                   if (mounted) {
-                                    final auth =
-                                        context.read<AuthProvider>();
+                                    final auth = context.read<AuthProvider>();
                                     await context
                                         .read<ScheduleProvider>()
                                         .loadSchedules(
                                           isAdmin: auth.isAdmin,
                                           userId: auth.currentUserId,
                                         );
+                                    if (!mounted) return;
 
-                                    // Display confirmation dialog with credentials
                                     showDialog<void>(
                                       context: context,
                                       builder: (alertCtx) => AlertDialog(
@@ -361,9 +486,8 @@ class _UserManagementViewState extends State<UserManagementView> {
                                           children: [
                                             Text(
                                               'Account for "$createdName" has been created.',
-                                              style: const TextStyle(
-                                                fontSize: 14,
-                                              ),
+                                              style:
+                                                  const TextStyle(fontSize: 14),
                                             ),
                                             const SizedBox(height: 12),
                                             Container(
@@ -404,7 +528,7 @@ class _UserManagementViewState extends State<UserManagementView> {
                                             ),
                                             const SizedBox(height: 12),
                                             const Text(
-                                              'The engineer can now sign in immediately using these credentials.',
+                                              'The user can now sign in immediately using these credentials.',
                                               style: TextStyle(
                                                 fontSize: 12.5,
                                                 color: AppColors.textSecondary,
@@ -486,7 +610,7 @@ class _UserManagementViewState extends State<UserManagementView> {
     if (user.id == currentUserId) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('You cannot delete your own admin account!'),
+          content: Text('You cannot delete your own account!'),
           backgroundColor: AppColors.error,
           behavior: SnackBarBehavior.floating,
         ),
@@ -672,13 +796,15 @@ class _UserManagementViewState extends State<UserManagementView> {
                             dialogError = null;
                           });
                           try {
+                            final dialogNav = Navigator.of(ctx);
+                            final messenger = ScaffoldMessenger.of(context);
                             await _supabaseService.adminResetUserPassword(
                               userId: user.id,
                               newPassword: passwordController.text,
                             );
                             if (!mounted) return;
-                            Navigator.of(ctx).pop();
-                            ScaffoldMessenger.of(context).showSnackBar(
+                            dialogNav.pop();
+                            messenger.showSnackBar(
                               SnackBar(
                                 content: Text(
                                   'Password for "${user.fullName}" reset successfully!',
@@ -720,14 +846,16 @@ class _UserManagementViewState extends State<UserManagementView> {
 
   @override
   Widget build(BuildContext context) {
-    final currentUserId = context.watch<AuthProvider>().currentUserId;
+    final auth = context.watch<AuthProvider>();
+    final currentUserId = auth.currentUserId;
+    final canEditUsers = auth.canEdit(AppTab.adminUsers);
+    final canDeleteUsers = auth.canDelete(AppTab.adminUsers);
 
     final filteredUsers = _users.where((u) {
       if (_searchQuery.isEmpty) return true;
       final query = _searchQuery.toLowerCase();
       return u.fullName.toLowerCase().contains(query) ||
-          u.email.toLowerCase().contains(query) ||
-          u.role.toLowerCase().contains(query);
+          u.email.toLowerCase().contains(query);
     }).toList();
 
     return Scaffold(
@@ -746,7 +874,6 @@ class _UserManagementViewState extends State<UserManagementView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Title and Count
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -782,28 +909,28 @@ class _UserManagementViewState extends State<UserManagementView> {
                         ),
                       ],
                     ),
-                    FilledButton.icon(
-                      onPressed: _showAddUserDialog,
-                      icon: const Icon(Icons.person_add_rounded, size: 16),
-                      label: const Text('Add User'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: Colors.white,
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
+                    if (canEditUsers)
+                      FilledButton.icon(
+                        onPressed: _showAddUserDialog,
+                        icon: const Icon(Icons.person_add_rounded, size: 16),
+                        label: const Text('Add User'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
 
-                // Search Bar
                 SizedBox(
                   height: 40,
                   child: TextField(
@@ -863,7 +990,7 @@ class _UserManagementViewState extends State<UserManagementView> {
             ),
           ),
 
-          // ── Users List ──────────────────────────────────────────────────
+          // ── Users List with Per-Tab View/Edit/Delete Selection ──────────
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
@@ -914,167 +1041,424 @@ class _UserManagementViewState extends State<UserManagementView> {
                             padding: const EdgeInsets.all(AppSpacing.md),
                             itemCount: filteredUsers.length,
                             separatorBuilder: (_, __) =>
-                                const SizedBox(height: 8),
-                            itemBuilder: (context, index) {
-                              final user = filteredUsers[index];
-                              final isCurrent = user.id == currentUserId;
-                              final isAdmin = user.isAdmin;
-
-                              final initial = user.fullName.isNotEmpty
-                                  ? user.fullName[0].toUpperCase()
-                                  : (user.email.isNotEmpty
-                                      ? user.email[0].toUpperCase()
-                                      : '?');
-
-                              return Container(
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border: Border.all(
-                                    color: isCurrent
-                                        ? AppColors.primary
-                                        : AppColors.silverLight,
-                                    width: isCurrent ? 1.5 : 1.0,
-                                  ),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Color(0x06000000),
-                                      blurRadius: 6,
-                                      offset: Offset(0, 2),
-                                    ),
-                                  ],
-                                ),
-                                child: ListTile(
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 4,
-                                  ),
-                                  leading: CircleAvatar(
-                                    radius: 20,
-                                    backgroundColor: isAdmin
-                                        ? AppColors.accentLight
-                                        : AppColors.forestMint,
-                                    child: Text(
-                                      initial,
-                                      style: TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w700,
-                                        color: isAdmin
-                                            ? AppColors.accentOrange
-                                            : AppColors.primary,
-                                      ),
-                                    ),
-                                  ),
-                                  title: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          user.fullName.isNotEmpty
-                                              ? user.fullName
-                                              : 'Unnamed User',
-                                          style: const TextStyle(
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w700,
-                                            color: AppColors.textPrimary,
-                                          ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                      if (isCurrent) ...[
-                                        const SizedBox(width: 6),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: AppColors.surfaceSilver,
-                                            borderRadius:
-                                                BorderRadius.circular(6),
-                                            border: Border.all(
-                                              color: AppColors.silverLight,
-                                            ),
-                                          ),
-                                          child: const Text(
-                                            'YOU',
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w700,
-                                              color: AppColors.primary,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                      const SizedBox(width: 8),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 3,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: isAdmin
-                                              ? const Color(0xFFFEF3C7)
-                                              : AppColors.forestMint,
-                                          borderRadius:
-                                              BorderRadius.circular(8),
-                                        ),
-                                        child: Text(
-                                          isAdmin ? 'ADMIN' : 'ENGINEER',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w700,
-                                            color: isAdmin
-                                                ? const Color(0xFFB45309)
-                                                : AppColors.primary,
-                                            letterSpacing: 0.5,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  subtitle: Padding(
-                                    padding: const EdgeInsets.only(top: 3),
-                                    child: Text(
-                                      user.email,
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        color: AppColors.textSecondary,
-                                      ),
-                                    ),
-                                  ),
-                                  trailing: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      IconButton(
-                                        icon: const Icon(
-                                          Icons.lock_reset_rounded,
-                                          color: AppColors.primary,
-                                          size: 20,
-                                        ),
-                                        tooltip: 'Reset Password',
-                                        onPressed: () =>
-                                            _showResetPasswordDialog(user),
-                                      ),
-                                      if (!isCurrent)
-                                        IconButton(
-                                          icon: const Icon(
-                                            Icons.delete_outline_rounded,
-                                            color: AppColors.error,
-                                            size: 20,
-                                          ),
-                                          tooltip: 'Delete User',
-                                          onPressed: () =>
-                                              _confirmDeleteUser(user),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                            },
+                                const SizedBox(height: 12),
+                            itemBuilder: (context, index) => _buildUserCard(
+                              filteredUsers[index],
+                              currentUserId: currentUserId,
+                              canEditUsers: canEditUsers,
+                              canDeleteUsers: canDeleteUsers,
+                            ),
                           ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildUserCard(
+    ProfileModel user, {
+    required String currentUserId,
+    required bool canEditUsers,
+    required bool canDeleteUsers,
+  }) {
+    final isCurrent = user.id == currentUserId;
+    final isSaving = _savingUserIds.contains(user.id);
+    final isExpanded = !_collapsedUserIds.contains(user.id);
+    final perms = user.effectivePermissions;
+    final initial = user.fullName.isNotEmpty
+        ? user.fullName[0].toUpperCase()
+        : (user.email.isNotEmpty ? user.email[0].toUpperCase() : '?');
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isCurrent ? AppColors.primary : AppColors.silverLight,
+          width: isCurrent ? 1.5 : 1.0,
+        ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x06000000),
+            blurRadius: 6,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // User Header (Name Only — no Admin / Engineer position tag)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 10, 10),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 20,
+                  backgroundColor: AppColors.forestMint,
+                  child: Text(
+                    initial,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        user.fullName.isNotEmpty
+                            ? user.fullName
+                            : (user.email.isNotEmpty
+                                ? user.email
+                                : 'Unnamed User'),
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              user.email,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.forestMint,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '${perms.activeTabCount}/${AppTab.values.length} Tabs',
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (isSaving)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6),
+                    child: SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                if (canEditUsers)
+                  IconButton(
+                    icon: const Icon(
+                      Icons.lock_reset_rounded,
+                      color: AppColors.primary,
+                      size: 20,
+                    ),
+                    tooltip: 'Reset Password',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _showResetPasswordDialog(user),
+                  ),
+                if (canDeleteUsers && !isCurrent)
+                  IconButton(
+                    icon: const Icon(
+                      Icons.delete_outline_rounded,
+                      color: AppColors.error,
+                      size: 20,
+                    ),
+                    tooltip: 'Delete User',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _confirmDeleteUser(user),
+                  ),
+                IconButton(
+                  icon: Icon(
+                    isExpanded
+                        ? Icons.keyboard_arrow_up_rounded
+                        : Icons.keyboard_arrow_down_rounded,
+                    color: AppColors.silverDark,
+                  ),
+                  tooltip:
+                      isExpanded ? 'Hide Tab Permissions' : 'Show Tab Permissions',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () {
+                    setState(() {
+                      if (isExpanded) {
+                        _collapsedUserIds.add(user.id);
+                      } else {
+                        _collapsedUserIds.remove(user.id);
+                      }
+                    });
+                  },
+                ),
+              ],
+            ),
+          ),
+
+          // All-Tabs Multi-Select Matrix (`View`, `Edit`, `Delete`)
+          if (isExpanded) ...[
+            const Divider(height: 1, color: AppColors.silverLight),
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+              decoration: const BoxDecoration(
+                color: AppColors.surfaceSilver,
+                borderRadius: BorderRadius.vertical(
+                  bottom: Radius.circular(12),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Tab Permissions',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primaryDark,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                      if (canEditUsers)
+                        Wrap(
+                          spacing: 6,
+                          children: [
+                            _PresetMiniChip(
+                              label: 'All',
+                              onTap: () => _applyPermissions(
+                                user,
+                                UserPermissions.allAccess(),
+                                currentUserId: currentUserId,
+                              ),
+                            ),
+                            _PresetMiniChip(
+                              label: 'Standard',
+                              onTap: () => _applyPermissions(
+                                user,
+                                UserPermissions.standardDefault(),
+                                currentUserId: currentUserId,
+                              ),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  for (int i = 0; i < AppTab.values.length; i++) ...[
+                    if (i > 0)
+                      const Divider(height: 8, color: AppColors.silverLight),
+                    _PermissionTabRow(
+                      tab: AppTab.values[i],
+                      permission: perms.forTab(AppTab.values[i]),
+                      enabled: canEditUsers && !isSaving,
+                      onToggleView: (next) => _applyPermissions(
+                        user,
+                        perms.toggleAction(AppTab.values[i], view: next),
+                        currentUserId: currentUserId,
+                      ),
+                      onToggleEdit: (next) => _applyPermissions(
+                        user,
+                        perms.toggleAction(AppTab.values[i], edit: next),
+                        currentUserId: currentUserId,
+                      ),
+                      onToggleDelete: (next) => _applyPermissions(
+                        user,
+                        perms.toggleAction(AppTab.values[i], delete: next),
+                        currentUserId: currentUserId,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _PresetMiniChip extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+
+  const _PresetMiniChip({required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: AppColors.silverBorder),
+        ),
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w700,
+            color: AppColors.primary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PermissionTabRow extends StatelessWidget {
+  final AppTab tab;
+  final TabPermission permission;
+  final bool enabled;
+  final ValueChanged<bool> onToggleView;
+  final ValueChanged<bool> onToggleEdit;
+  final ValueChanged<bool> onToggleDelete;
+
+  const _PermissionTabRow({
+    required this.tab,
+    required this.permission,
+    required this.enabled,
+    required this.onToggleView,
+    required this.onToggleEdit,
+    required this.onToggleDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Icon(
+            tab.icon,
+            size: 16,
+            color: permission.view ? AppColors.primary : AppColors.silverDark,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              tab.label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: permission.view ? FontWeight.w700 : FontWeight.w500,
+                color: permission.view
+                    ? AppColors.textPrimary
+                    : AppColors.textSecondary,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 6),
+          _ActionToggleButton(
+            label: 'View',
+            selected: permission.view,
+            activeColor: AppColors.primary,
+            onTap: enabled ? () => onToggleView(!permission.view) : null,
+          ),
+          const SizedBox(width: 4),
+          _ActionToggleButton(
+            label: 'Edit',
+            selected: permission.edit,
+            activeColor: const Color(0xFFD97706),
+            onTap: enabled ? () => onToggleEdit(!permission.edit) : null,
+          ),
+          const SizedBox(width: 4),
+          _ActionToggleButton(
+            label: 'Delete',
+            selected: permission.delete,
+            activeColor: AppColors.error,
+            onTap: enabled ? () => onToggleDelete(!permission.delete) : null,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ActionToggleButton extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final Color activeColor;
+  final VoidCallback? onTap;
+
+  const _ActionToggleButton({
+    required this.label,
+    required this.selected,
+    required this.activeColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bgColor = selected ? activeColor.withValues(alpha: 0.14) : Colors.white;
+    final borderColor = selected ? activeColor : AppColors.silverBorder;
+    final textColor = selected ? activeColor : AppColors.textSecondary;
+
+    return Material(
+      color: bgColor,
+      borderRadius: BorderRadius.circular(6),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(
+              color: borderColor,
+              width: selected ? 1.3 : 0.9,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                selected
+                    ? Icons.check_box_rounded
+                    : Icons.check_box_outline_blank_rounded,
+                size: 13,
+                color: textColor,
+              ),
+              const SizedBox(width: 3),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  color: textColor,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

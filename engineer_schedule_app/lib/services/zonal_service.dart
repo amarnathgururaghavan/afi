@@ -279,4 +279,9 @@ class ZonalService {
       return CashVerification.fromMap(map, nozzles);
     }).toList();
   }
+
+  /// Deletes a cash verification entry by ID (cascades to nozzle rows).
+  Future<void> deleteVerification(String id) async {
+    await _client.from('cash_verifications').delete().eq('id', id);
+  }
 }

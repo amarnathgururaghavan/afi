@@ -10,6 +10,8 @@ class MaintenanceComplaintsDashboard extends StatefulWidget {
   final String sectionTitle;
   final String emptySitesMessage;
   final String siteOutletLabel;
+  final bool allowAdd;
+  final bool allowEdit;
   final bool allowDelete;
 
   const MaintenanceComplaintsDashboard({
@@ -19,6 +21,8 @@ class MaintenanceComplaintsDashboard extends StatefulWidget {
     this.emptySitesMessage =
         'No sites added yet. Go to Admin Menu > Sites to add one.',
     this.siteOutletLabel = 'Site Outlet',
+    this.allowAdd = true,
+    this.allowEdit = true,
     this.allowDelete = false,
   });
 
@@ -294,39 +298,41 @@ class _MaintenanceComplaintsDashboardState
                               if (val != null) zonal.setFilterStatus(val);
                             },
                           ),
-                          const SizedBox(width: 6),
-                          FilledButton.icon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: AppColors.primary,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 8),
-                              visualDensity: VisualDensity.compact,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
+                          if (widget.allowAdd) ...[
+                            const SizedBox(width: 6),
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.primary,
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 8),
+                                visualDensity: VisualDensity.compact,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
                               ),
-                            ),
-                            icon: const Icon(Icons.add, size: 16),
-                            label: const Text(
-                              'Add Complaint',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
+                              icon: const Icon(Icons.add, size: 16),
+                              label: const Text(
+                                'Add Complaint',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
+                              onPressed: () {
+                                if (zonal.sites.isEmpty) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(widget.emptySitesMessage),
+                                      backgroundColor: AppColors.warning,
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                  return;
+                                }
+                                _showAddComplaintDialog(context, zonal);
+                              },
                             ),
-                            onPressed: () {
-                              if (zonal.sites.isEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(widget.emptySitesMessage),
-                                    backgroundColor: AppColors.warning,
-                                    behavior: SnackBarBehavior.floating,
-                                  ),
-                                );
-                                return;
-                              }
-                              _showAddComplaintDialog(context, zonal);
-                            },
-                          ),
+                          ],
                         ],
                       ),
                     ],
@@ -689,38 +695,39 @@ class _MaintenanceComplaintsDashboardState
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  InkWell(
-                    onTap: () =>
-                        _showEditComplaintDialog(context, item, zonal),
-                    borderRadius: BorderRadius.circular(6),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: AppColors.surfaceSilver,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: AppColors.silverLight),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.edit_outlined,
-                              size: 14, color: AppColors.primary),
-                          SizedBox(width: 5),
-                          Text(
-                            'Edit',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.primary,
+                  if (widget.allowEdit)
+                    InkWell(
+                      onTap: () =>
+                          _showEditComplaintDialog(context, item, zonal),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceSilver,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: AppColors.silverLight),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.edit_outlined,
+                                size: 14, color: AppColors.primary),
+                            SizedBox(width: 5),
+                            Text(
+                              'Edit',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primary,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
                   if (widget.allowDelete) ...[
-                    const SizedBox(width: 8),
+                    if (widget.allowEdit) const SizedBox(width: 8),
                     InkWell(
                       onTap: () =>
                           _confirmDeleteComplaint(context, item, zonal),
@@ -757,7 +764,9 @@ class _MaintenanceComplaintsDashboardState
                 ],
               ),
               InkWell(
-                onTap: () => zonal.cycleComplaintStatus(item),
+                onTap: widget.allowEdit
+                    ? () => zonal.cycleComplaintStatus(item)
+                    : null,
                 borderRadius: BorderRadius.circular(6),
                 child: Container(
                   padding:
@@ -781,12 +790,14 @@ class _MaintenanceComplaintsDashboardState
                           color: statusColor,
                         ),
                       ),
-                      const SizedBox(width: 3),
-                      Icon(
-                        Icons.sync_alt,
-                        size: 12,
-                        color: statusColor.withValues(alpha: 0.6),
-                      ),
+                      if (widget.allowEdit) ...[
+                        const SizedBox(width: 3),
+                        Icon(
+                          Icons.sync_alt,
+                          size: 12,
+                          color: statusColor.withValues(alpha: 0.6),
+                        ),
+                      ],
                     ],
                   ),
                 ),

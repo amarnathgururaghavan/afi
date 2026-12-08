@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../models/schedule_model.dart';
+import '../models/user_permissions_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/schedule_provider.dart';
 import '../screens/dashboard/add_schedule_screen.dart';
@@ -165,6 +166,8 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
     final scheduleProvider = context.watch<ScheduleProvider>();
     final authProvider = context.watch<AuthProvider>();
     final isAdmin = authProvider.isAdmin;
+    final canEditTab = authProvider.canEdit(AppTab.schedule);
+    final canDeleteTab = authProvider.canDelete(AppTab.schedule);
 
     // Filter schedules based on search query, engineer, and site
     final allSchedules = List<ScheduleModel>.from(scheduleProvider.schedules);
@@ -251,20 +254,21 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                       ),
                     ],
                   ),
-                  FilledButton.icon(
-                    onPressed: () => _openAddSchedule(context),
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: const Text('Add Schedule'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
+                  if (canEditTab)
+                    FilledButton.icon(
+                      onPressed: () => _openAddSchedule(context),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('Add Schedule'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        visualDensity: VisualDensity.compact,
                       ),
-                      visualDensity: VisualDensity.compact,
                     ),
-                  ),
                 ],
               ),
 
@@ -515,13 +519,15 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
         // ── Data Content Area: Table with Edit & Delete Actions ─────────────
         Expanded(
           child: filtered.isEmpty
-              ? _buildEmptyState(context)
+              ? _buildEmptyState(context, canEditTab)
               : _buildScheduleDataTable(
                   context,
                   filtered,
                   scheduleProvider,
                   authProvider,
                   isAdmin,
+                  canEditTab,
+                  canDeleteTab,
                 ),
         ),
       ],
@@ -537,6 +543,8 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
     ScheduleProvider scheduleProvider,
     AuthProvider authProvider,
     bool isAdmin,
+    bool canEditTab,
+    bool canDeleteTab,
   ) {
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -690,6 +698,8 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                                 scheduleProvider,
                                 authProvider,
                                 isAdmin,
+                                canEditTab,
+                                canDeleteTab,
                               ),
                             ),
                           ),
@@ -755,6 +765,8 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
     ScheduleProvider scheduleProvider,
     AuthProvider authProvider,
     bool isAdmin,
+    bool canEditTab,
+    bool canDeleteTab,
   ) {
     final currentUserId = authProvider.currentUserId;
     final currentName =
@@ -772,10 +784,12 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
 
       final dateFormatted = _tableDateFormat.format(schedule.scheduleDate);
 
-      final canManage = isAdmin ||
+      final isOwnerOrAdmin = isAdmin ||
           (currentUserId.isNotEmpty && schedule.userId == currentUserId) ||
           (currentName.isNotEmpty &&
               schedule.engineerName.trim().toLowerCase() == currentName);
+      final canEditRow = canEditTab && isOwnerOrAdmin;
+      final canDeleteRow = canDeleteTab && isOwnerOrAdmin;
 
       return DataRow(
         cells: [
@@ -871,35 +885,38 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
             ),
           ),
           DataCell(
-            canManage
+            (canEditRow || canDeleteRow)
                 ? Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      IconButton(
-                        icon: const Icon(
-                          Icons.edit_outlined,
-                          size: 18,
-                          color: AppColors.primary,
+                      if (canEditRow)
+                        IconButton(
+                          icon: const Icon(
+                            Icons.edit_outlined,
+                            size: 18,
+                            color: AppColors.primary,
+                          ),
+                          tooltip: 'Edit Schedule',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () =>
+                              _openEditSchedule(context, schedule),
                         ),
-                        tooltip: 'Edit Schedule',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => _openEditSchedule(context, schedule),
-                      ),
-                      const SizedBox(width: 4),
-                      IconButton(
-                        icon: const Icon(
-                          Icons.delete_outline,
-                          size: 18,
-                          color: AppColors.error,
+                      if (canEditRow && canDeleteRow) const SizedBox(width: 4),
+                      if (canDeleteRow)
+                        IconButton(
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            size: 18,
+                            color: AppColors.error,
+                          ),
+                          tooltip: 'Delete Schedule',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _confirmDelete(
+                            context,
+                            schedule,
+                            scheduleProvider,
+                          ),
                         ),
-                        tooltip: 'Delete Schedule',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => _confirmDelete(
-                          context,
-                          schedule,
-                          scheduleProvider,
-                        ),
-                      ),
                     ],
                   )
                 : const SizedBox.shrink(),
@@ -909,7 +926,7 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
     }).toList();
   }
 
-  Widget _buildEmptyState(BuildContext context) {
+  Widget _buildEmptyState(BuildContext context, bool canEditTab) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.xl),
@@ -945,16 +962,18 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                 color: AppColors.textSecondary,
               ),
             ),
-            const SizedBox(height: AppSpacing.lg),
-            FilledButton.icon(
-              onPressed: () => _openAddSchedule(context),
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Add Schedule'),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
+            if (canEditTab) ...[
+              const SizedBox(height: AppSpacing.lg),
+              FilledButton.icon(
+                onPressed: () => _openAddSchedule(context),
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Add Schedule'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),

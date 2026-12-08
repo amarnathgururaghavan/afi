@@ -1,8 +1,11 @@
+import 'user_permissions_model.dart';
+
 class ProfileModel {
   final String id;
   final String email;
   final String fullName;
   final String role;
+  final UserPermissions? permissions;
   final DateTime? createdAt;
 
   const ProfileModel({
@@ -10,19 +13,33 @@ class ProfileModel {
     required this.email,
     required this.fullName,
     required this.role,
+    this.permissions,
     this.createdAt,
   });
 
-  /// Whether this user has the admin role.
+  /// Whether this user has the legacy admin role.
   bool get isAdmin => role == 'admin';
+
+  /// Effective tab & action permissions (falls back to role defaults if unset).
+  UserPermissions get effectivePermissions =>
+      permissions ?? UserPermissions.defaultForRole(role);
+
+  bool canView(AppTab tab) => effectivePermissions.canView(tab);
+  bool canEdit(AppTab tab) => effectivePermissions.canEdit(tab);
+  bool canDelete(AppTab tab) => effectivePermissions.canDelete(tab);
 
   /// Creates a [ProfileModel] from a Supabase JSON row.
   factory ProfileModel.fromJson(Map<String, dynamic> json) {
+    final role = json['role'] as String? ?? 'user';
+    final rawPerms = json['permissions'];
     return ProfileModel(
       id: json['id'] as String,
       email: json['email'] as String? ?? '',
       fullName: json['full_name'] as String? ?? '',
-      role: json['role'] as String? ?? 'user',
+      role: role,
+      permissions: rawPerms is Map && rawPerms.isNotEmpty
+          ? UserPermissions.fromJson(rawPerms, fallbackRole: role)
+          : null,
       createdAt: json['created_at'] != null
           ? DateTime.parse(json['created_at'] as String)
           : null,
@@ -36,6 +53,7 @@ class ProfileModel {
       'email': email,
       'full_name': fullName,
       'role': role,
+      if (permissions != null) 'permissions': permissions!.toJson(),
       if (createdAt != null) 'created_at': createdAt!.toIso8601String(),
     };
   }
@@ -46,6 +64,7 @@ class ProfileModel {
     String? email,
     String? fullName,
     String? role,
+    UserPermissions? permissions,
     DateTime? createdAt,
   }) {
     return ProfileModel(
@@ -53,6 +72,7 @@ class ProfileModel {
       email: email ?? this.email,
       fullName: fullName ?? this.fullName,
       role: role ?? this.role,
+      permissions: permissions ?? this.permissions,
       createdAt: createdAt ?? this.createdAt,
     );
   }
@@ -65,12 +85,13 @@ class ProfileModel {
         other.email == email &&
         other.fullName == fullName &&
         other.role == role &&
+        other.permissions == permissions &&
         other.createdAt == createdAt;
   }
 
   @override
   int get hashCode {
-    return Object.hash(id, email, fullName, role, createdAt);
+    return Object.hash(id, email, fullName, role, permissions, createdAt);
   }
 
   @override

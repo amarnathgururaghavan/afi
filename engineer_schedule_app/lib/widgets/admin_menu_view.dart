@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/managed_site_model.dart';
+import '../models/user_permissions_model.dart';
+import '../providers/auth_provider.dart';
 import '../providers/division_provider.dart';
 import '../providers/managed_sites_provider.dart';
 import '../providers/schedule_provider.dart';
@@ -512,6 +514,9 @@ class _UnifiedSitesViewState extends State<_UnifiedSitesView> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<ManagedSitesProvider>();
+    final auth = context.watch<AuthProvider>();
+    final canEditSites = auth.canEdit(AppTab.adminSites);
+    final canDeleteSites = auth.canDelete(AppTab.adminSites);
     final filtered = provider.filteredSites;
     final total = provider.sites.length;
 
@@ -565,24 +570,25 @@ class _UnifiedSitesViewState extends State<_UnifiedSitesView> {
                         ),
                       ],
                     ),
-                    FilledButton.icon(
-                      onPressed: () => _showSiteDialog(),
-                      icon:
-                          const Icon(Icons.add_location_alt_rounded, size: 16),
-                      label: const Text('Add Site'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: Colors.white,
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
+                    if (canEditSites)
+                      FilledButton.icon(
+                        onPressed: () => _showSiteDialog(),
+                        icon:
+                            const Icon(Icons.add_location_alt_rounded, size: 16),
+                        label: const Text('Add Site'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -661,7 +667,12 @@ class _UnifiedSitesViewState extends State<_UnifiedSitesView> {
                               final site = filtered[index];
                               final isUpdating =
                                   provider.isUpdatingSite(site.id);
-                              return _buildSiteCard(site, isUpdating);
+                              return _buildSiteCard(
+                                site,
+                                isUpdating,
+                                canEditSites: canEditSites,
+                                canDeleteSites: canDeleteSites,
+                              );
                             },
                           ),
                   ),
@@ -671,7 +682,12 @@ class _UnifiedSitesViewState extends State<_UnifiedSitesView> {
     );
   }
 
-  Widget _buildSiteCard(ManagedSite site, bool isUpdating) {
+  Widget _buildSiteCard(
+    ManagedSite site,
+    bool isUpdating, {
+    required bool canEditSites,
+    required bool canDeleteSites,
+  }) {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       decoration: BoxDecoration(
@@ -744,26 +760,28 @@ class _UnifiedSitesViewState extends State<_UnifiedSitesView> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                 ),
-              IconButton(
-                icon: const Icon(
-                  Icons.edit_outlined,
-                  color: AppColors.primary,
-                  size: 19,
+              if (canEditSites)
+                IconButton(
+                  icon: const Icon(
+                    Icons.edit_outlined,
+                    color: AppColors.primary,
+                    size: 19,
+                  ),
+                  tooltip: 'Edit Site',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _showSiteDialog(site: site),
                 ),
-                tooltip: 'Edit Site',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => _showSiteDialog(site: site),
-              ),
-              IconButton(
-                icon: const Icon(
-                  Icons.delete_outline_rounded,
-                  color: AppColors.error,
-                  size: 19,
+              if (canDeleteSites)
+                IconButton(
+                  icon: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: AppColors.error,
+                    size: 19,
+                  ),
+                  tooltip: 'Delete Site',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _confirmDeleteSite(site),
                 ),
-                tooltip: 'Delete Site',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => _confirmDeleteSite(site),
-              ),
             ],
           ),
           const SizedBox(height: 10),
@@ -775,8 +793,9 @@ class _UnifiedSitesViewState extends State<_UnifiedSitesView> {
                   icon: Icons.calendar_today_rounded,
                   selected: site.isSchedule,
                   activeColor: AppColors.primary,
-                  onTap: () =>
-                      _toggleModule(site, isSchedule: !site.isSchedule),
+                  onTap: canEditSites
+                      ? () => _toggleModule(site, isSchedule: !site.isSchedule)
+                      : null,
                 ),
               ),
               const SizedBox(width: 8),
@@ -786,7 +805,9 @@ class _UnifiedSitesViewState extends State<_UnifiedSitesView> {
                   icon: Icons.storefront_rounded,
                   selected: site.isZonal,
                   activeColor: const Color(0xFFD97706),
-                  onTap: () => _toggleModule(site, isZonal: !site.isZonal),
+                  onTap: canEditSites
+                      ? () => _toggleModule(site, isZonal: !site.isZonal)
+                      : null,
                 ),
               ),
               const SizedBox(width: 8),
@@ -796,8 +817,9 @@ class _UnifiedSitesViewState extends State<_UnifiedSitesView> {
                   icon: Icons.domain_rounded,
                   selected: site.isDivision,
                   activeColor: const Color(0xFF0F766E),
-                  onTap: () =>
-                      _toggleModule(site, isDivision: !site.isDivision),
+                  onTap: canEditSites
+                      ? () => _toggleModule(site, isDivision: !site.isDivision)
+                      : null,
                 ),
               ),
             ],
@@ -814,14 +836,14 @@ class _ModuleToggleButton extends StatelessWidget {
   final IconData icon;
   final bool selected;
   final Color activeColor;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   const _ModuleToggleButton({
     required this.label,
     required this.icon,
     required this.selected,
     required this.activeColor,
-    required this.onTap,
+    this.onTap,
   });
 
   @override

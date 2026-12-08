@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:table_calendar/table_calendar.dart';
 
 import '../models/schedule_model.dart';
+import '../models/user_permissions_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/schedule_provider.dart';
 import '../screens/dashboard/add_schedule_screen.dart';
@@ -270,24 +271,28 @@ class _MonthlyViewState extends State<MonthlyView> {
                       const SizedBox(height: AppSpacing.xs),
                   itemBuilder: (context, index) {
                     final schedule = selectedSchedules[index];
-                    final canManage = auth.isAdmin ||
+                    final isOwnerOrAdmin = auth.isAdmin ||
                         (currentUserId.isNotEmpty &&
                             schedule.userId == currentUserId) ||
                         (currentName.isNotEmpty &&
                             schedule.engineerName.trim().toLowerCase() ==
                                 currentName);
+                    final canEditRow =
+                        auth.canEdit(AppTab.schedule) && isOwnerOrAdmin;
+                    final canDeleteRow =
+                        auth.canDelete(AppTab.schedule) && isOwnerOrAdmin;
 
                     return ScheduleCard(
                       schedule: schedule,
-                      isAdmin: auth.isAdmin,
-                      canManage: canManage,
-                      onEdit: canManage
+                      isAdmin: auth.isAdmin && (canEditRow || canDeleteRow),
+                      canManage: canEditRow || canDeleteRow,
+                      onEdit: canEditRow
                           ? () => AddScheduleScreen.show(
                                 context,
                                 schedule: schedule,
                               )
                           : null,
-                      onDelete: canManage
+                      onDelete: canDeleteRow
                           ? () => _confirmDelete(context, schedule)
                           : null,
                     );

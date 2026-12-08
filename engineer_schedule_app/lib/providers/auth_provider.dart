@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/profile_model.dart';
+import '../models/user_permissions_model.dart';
 import '../services/supabase_service.dart';
 
 class AuthProvider extends ChangeNotifier {
@@ -22,6 +23,20 @@ class AuthProvider extends ChangeNotifier {
   bool get isAdmin => _profile?.isAdmin ?? false;
 
   String get currentUserId => _supabaseService.currentUser?.id ?? '';
+
+  bool canView(AppTab tab) => _profile?.canView(tab) ?? false;
+
+  bool canEdit(AppTab tab) => _profile?.canEdit(tab) ?? false;
+
+  bool canDelete(AppTab tab) => _profile?.canDelete(tab) ?? false;
+
+  /// Updates the cached profile locally (e.g. after updating own tab permissions).
+  void updateProfileLocally(ProfileModel updated) {
+    if (_profile?.id == updated.id) {
+      _profile = updated;
+      notifyListeners();
+    }
+  }
 
   // ── Methods ──────────────────────────────────────────────────────────────
 

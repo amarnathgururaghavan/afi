@@ -695,6 +695,17 @@ class ZonalProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> deleteVerification(String id) async {
+    try {
+      await _service.deleteVerification(id);
+      _history = _history.where((v) => v.id != id).toList();
+      notifyListeners();
+    } catch (e) {
+      _error = 'Failed to delete verification: $e';
+      rethrow;
+    }
+  }
+
   @override
   void dispose() {
     _realtimeDebounce?.cancel();

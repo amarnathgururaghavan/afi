@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../models/user_permissions_model.dart';
+import '../providers/auth_provider.dart';
 import '../providers/zonal_provider.dart';
 import '../utils/constants.dart';
 import 'maintenance_complaints_dashboard.dart';
@@ -30,6 +32,12 @@ class _MyZonalViewState extends State<MyZonalView> {
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    final canEditComplaints = auth.canEdit(AppTab.zonalComplaints);
+    final canDeleteComplaints = auth.canDelete(AppTab.zonalComplaints);
+    final canEditCash = auth.canEdit(AppTab.zonalCash);
+    final canDeleteCash = auth.canDelete(AppTab.zonalCash);
+
     return Consumer<ZonalProvider>(
       builder: (context, zonal, _) {
         final activeIndex =
@@ -40,8 +48,17 @@ class _MyZonalViewState extends State<MyZonalView> {
         return IndexedStack(
           index: activeIndex,
           children: [
-            MaintenanceComplaintsDashboard(provider: zonal),
-            _CashCheckingDashboard(zonal: zonal),
+            MaintenanceComplaintsDashboard(
+              provider: zonal,
+              allowAdd: canEditComplaints,
+              allowEdit: canEditComplaints,
+              allowDelete: canDeleteComplaints,
+            ),
+            _CashCheckingDashboard(
+              zonal: zonal,
+              canEdit: canEditCash,
+              canDelete: canDeleteCash,
+            ),
           ],
         );
       },
@@ -55,7 +72,13 @@ class _MyZonalViewState extends State<MyZonalView> {
 
 class _CashCheckingDashboard extends StatefulWidget {
   final ZonalProvider zonal;
-  const _CashCheckingDashboard({required this.zonal});
+  final bool canEdit;
+  final bool canDelete;
+  const _CashCheckingDashboard({
+    required this.zonal,
+    this.canEdit = true,
+    this.canDelete = true,
+  });
 
   @override
   State<_CashCheckingDashboard> createState() => _CashCheckingDashboardState();
@@ -67,6 +90,7 @@ class _CashCheckingDashboardState extends State<_CashCheckingDashboard> {
   @override
   Widget build(BuildContext context) {
     final zonal = widget.zonal;
+    final effectiveSubTab = widget.canEdit ? _subTabIndex : 1;
 
     return Column(
       children: [
@@ -77,25 +101,54 @@ class _CashCheckingDashboardState extends State<_CashCheckingDashboard> {
           child: Row(
             children: [
               Expanded(
-                child: SegmentedButton<int>(
-                  segments: const [
-                    ButtonSegment(
-                      value: 0,
-                      label: Text('New Verification', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                      icon: Icon(Icons.edit_note_rounded, size: 18),
-                    ),
-                    ButtonSegment(
-                      value: 1,
-                      label: Text('Verification History', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                      icon: Icon(Icons.history_rounded, size: 18),
-                    ),
-                  ],
-                  selected: {_subTabIndex},
-                  onSelectionChanged: (set) {
-                    setState(() => _subTabIndex = set.first);
-                    if (_subTabIndex == 1) zonal.loadHistory();
-                  },
-                ),
+                child: widget.canEdit
+                    ? SegmentedButton<int>(
+                        segments: const [
+                          ButtonSegment(
+                            value: 0,
+                            label: Text('New Verification',
+                                style: TextStyle(
+                                    fontSize: 12, fontWeight: FontWeight.w700)),
+                            icon: Icon(Icons.edit_note_rounded, size: 18),
+                          ),
+                          ButtonSegment(
+                            value: 1,
+                            label: Text('Verification History',
+                                style: TextStyle(
+                                    fontSize: 12, fontWeight: FontWeight.w700)),
+                            icon: Icon(Icons.history_rounded, size: 18),
+                          ),
+                        ],
+                        selected: {effectiveSubTab},
+                        onSelectionChanged: (set) {
+                          setState(() => _subTabIndex = set.first);
+                          if (_subTabIndex == 1) zonal.loadHistory();
+                        },
+                      )
+                    : Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: AppColors.silverLight),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.history_rounded,
+                                size: 18, color: AppColors.primary),
+                            SizedBox(width: 8),
+                            Text(
+                              'Verification History (View Only)',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
               ),
             ],
           ),
@@ -103,9 +156,12 @@ class _CashCheckingDashboardState extends State<_CashCheckingDashboard> {
 
         // Sub Tab Body
         Expanded(
-          child: _subTabIndex == 0
+          child: effectiveSubTab == 0
               ? _CashVerificationForm(zonal: zonal)
-              : _CashVerificationHistory(zonal: zonal),
+              : _CashVerificationHistory(
+                  zonal: zonal,
+                  canDelete: widget.canDelete,
+                ),
         ),
       ],
     );
@@ -826,7 +882,55 @@ class _CashVerificationHistory extends StatelessWidget {
   static final DateFormat _historyDateFormat = DateFormat('dd MMM yyyy');
 
   final ZonalProvider zonal;
-  const _CashVerificationHistory({required this.zonal});
+  final bool canDelete;
+  const _CashVerificationHistory({
+    required this.zonal,
+    this.canDelete = true,
+  });
+
+  Future<void> _confirmDelete(BuildContext context, String id) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Verification?'),
+        content: const Text(
+          'Are you sure you want to delete this cash verification record?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await zonal.deleteVerification(id);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Verification record deleted'),
+          backgroundColor: AppColors.success,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to delete: $e'),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -913,6 +1017,26 @@ class _CashVerificationHistory extends StatelessWidget {
                       Text('Remarks: ${item.remarks}', style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic)),
                       const SizedBox(height: 8),
                     ],
+                    if (canDelete)
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          icon: const Icon(
+                            Icons.delete_outline_rounded,
+                            size: 16,
+                            color: AppColors.error,
+                          ),
+                          label: const Text(
+                            'Delete Record',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.error,
+                            ),
+                          ),
+                          onPressed: () => _confirmDelete(context, item.id),
+                        ),
+                      ),
                     const Text('NOZZLE DETAILS', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.silverDark)),
                     const SizedBox(height: 6),
                     ...item.nozzles.map((n) {

@@ -170,6 +170,7 @@ class DbTables {
   static const String schedules = 'schedules';
   static const String scheduleSites = 'schedule_sites';
   static const String maintenanceNotes = 'maintenance_notes';
+  static const String keepNotes = 'keep_notes';
   static const String managedSites = 'managed_sites';
 }
 

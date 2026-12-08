@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/user_permissions_model.dart';
+import '../providers/auth_provider.dart';
 import '../providers/division_provider.dart';
 import 'maintenance_complaints_dashboard.dart';
 
@@ -25,15 +27,21 @@ class _MyDivisionViewState extends State<MyDivisionView> {
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    final canEdit = auth.canEdit(AppTab.divisionComplaints);
+    final canDelete = auth.canDelete(AppTab.divisionComplaints);
+
     return Consumer<DivisionProvider>(
       builder: (context, division, _) {
         return MaintenanceComplaintsDashboard(
           provider: division,
           sectionTitle: 'DIVISION SITES',
           emptySitesMessage:
-              'No division sites added yet. Go to Admin Menu > Sites > Division Sites to add one.',
+              'No division sites added yet. Go to Admin Menu > Sites and enable Division to add one.',
           siteOutletLabel: 'Division Site',
-          allowDelete: true,
+          allowAdd: canEdit,
+          allowEdit: canEdit,
+          allowDelete: canDelete,
         );
       },
     );

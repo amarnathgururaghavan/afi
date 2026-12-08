@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/profile_model.dart';
 import '../models/schedule_model.dart';
+import '../models/user_permissions_model.dart';
 import '../utils/constants.dart';
 import 'schedule_repository.dart';
 
@@ -72,17 +73,37 @@ class SupabaseService implements ScheduleRepository {
     required String password,
     required String fullName,
     String role = 'user',
+    UserPermissions? permissions,
   }) async {
     try {
-      final res = await _client.rpc('admin_create_user', params: {
+      final params = <String, dynamic>{
         'new_email': email,
         'new_password': password,
         'new_full_name': fullName,
         'new_role': role,
-      });
+        if (permissions != null) 'new_permissions': permissions.toJson(),
+      };
+      final res = await _client.rpc('admin_create_user', params: params);
       return ProfileModel.fromJson(Map<String, dynamic>.from(res as Map));
     } catch (e) {
       throw Exception('Failed to create user: $e');
+    }
+  }
+
+  Future<ProfileModel> updateUserPermissions({
+    required String userId,
+    required UserPermissions permissions,
+  }) async {
+    try {
+      final data = await _client
+          .from(DbTables.profiles)
+          .update({'permissions': permissions.toJson()})
+          .eq('id', userId)
+          .select()
+          .single();
+      return ProfileModel.fromJson(Map<String, dynamic>.from(data));
+    } catch (e) {
+      throw Exception('Failed to update user permissions: $e');
     }
   }
 

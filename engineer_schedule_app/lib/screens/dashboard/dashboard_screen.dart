@@ -5,13 +5,16 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:screenshot/screenshot.dart';
 
+import 'package:engineer_schedule_app/models/user_permissions_model.dart';
 import 'package:engineer_schedule_app/providers/auth_provider.dart';
 import 'package:engineer_schedule_app/providers/division_provider.dart';
+import 'package:engineer_schedule_app/providers/keep_notes_provider.dart';
 import 'package:engineer_schedule_app/providers/maintenance_notes_provider.dart';
 import 'package:engineer_schedule_app/providers/managed_sites_provider.dart';
 import 'package:engineer_schedule_app/providers/schedule_provider.dart';
 import 'package:engineer_schedule_app/providers/zonal_provider.dart';
 import 'package:engineer_schedule_app/screens/dashboard/add_schedule_screen.dart';
+import 'package:engineer_schedule_app/screens/dashboard/keep_notes_screen.dart';
 import 'package:engineer_schedule_app/screens/dashboard/maintenance_notes_screen.dart';
 import 'package:engineer_schedule_app/utils/constants.dart';
 import 'package:engineer_schedule_app/utils/file_saver.dart';
@@ -24,17 +27,17 @@ import 'package:engineer_schedule_app/widgets/my_zonal_view.dart';
 import 'package:engineer_schedule_app/widgets/weekly_view.dart';
 
 /// The primary menus of the application:
+/// - Notes (Maintenance Notes, Keep Notes)
 /// - Schedule (Weekly, Monthly, All)
-/// - Maintenance Notes (Site-wise complaints & status tracking)
 /// - My Zonal (Maintenance Complaints, Cash Checking)
 /// - My Division (Maintenance Complaints)
 /// - Admin Menu (Users, Unified Sites)
-enum MainMenu { schedule, maintenanceNotes, myZonal, myDivision, admin }
+enum MainMenu { notes, schedule, myZonal, myDivision, admin }
 
 /// Sub-tabs for Menu: Schedule.
 enum ScheduleSubTab { weekly, monthly, all }
 
-/// Main dashboard screen structured strictly around the 3 primary menus.
+/// Main dashboard screen structured around role/permission-controlled menus.
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
 
@@ -45,12 +48,148 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   static final DateFormat _shareTimestampFormat = DateFormat('yyyyMMdd_HHmmss');
 
-  MainMenu _mainMenu = MainMenu.maintenanceNotes;
+  MainMenu _mainMenu = MainMenu.notes;
+  int _notesSubTab = 0; // 0 = Maintenance Notes, 1 = Keep Notes
   ScheduleSubTab _scheduleSubTab = ScheduleSubTab.weekly;
   int _zonalSubTab = 0;
   int _adminSubTab = 0;
   bool _isSharing = false;
   final ScreenshotController _screenshotController = ScreenshotController();
+
+  KeepNotesProvider? _readKeepNotesSafe() {
+    try {
+      return Provider.of<KeepNotesProvider>(context, listen: false);
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  ({MainMenu menu, int notesSub, int zonalSub, int adminSub})
+      _resolvePermittedSelection(AuthProvider auth) {
+    bool isCurrentValid() {
+      switch (_mainMenu) {
+        case MainMenu.notes:
+          if (_notesSubTab == 0) {
+            return auth.canView(AppTab.maintenanceNotes);
+          }
+          return auth.canView(AppTab.keepNotes);
+        case MainMenu.schedule:
+          return auth.canView(AppTab.schedule);
+        case MainMenu.myZonal:
+          if (_zonalSubTab == 0) {
+            return auth.canView(AppTab.zonalComplaints);
+          }
+          return auth.canView(AppTab.zonalCash);
+        case MainMenu.myDivision:
+          return auth.canView(AppTab.divisionComplaints);
+        case MainMenu.admin:
+          if (_adminSubTab == 0) {
+            return auth.canView(AppTab.adminUsers);
+          }
+          return auth.canView(AppTab.adminSites);
+      }
+    }
+
+    if (isCurrentValid()) {
+      return (
+        menu: _mainMenu,
+        notesSub: _notesSubTab,
+        zonalSub: _zonalSubTab,
+        adminSub: _adminSubTab,
+      );
+    }
+
+    // Fallback within the same group first
+    if (_mainMenu == MainMenu.notes) {
+      if (auth.canView(AppTab.maintenanceNotes)) {
+        return (
+          menu: MainMenu.notes,
+          notesSub: 0,
+          zonalSub: _zonalSubTab,
+          adminSub: _adminSubTab,
+        );
+      }
+      if (auth.canView(AppTab.keepNotes)) {
+        return (
+          menu: MainMenu.notes,
+          notesSub: 1,
+          zonalSub: _zonalSubTab,
+          adminSub: _adminSubTab,
+        );
+      }
+    } else if (_mainMenu == MainMenu.myZonal) {
+      if (auth.canView(AppTab.zonalComplaints)) {
+        return (
+          menu: MainMenu.myZonal,
+          notesSub: _notesSubTab,
+          zonalSub: 0,
+          adminSub: _adminSubTab,
+        );
+      }
+      if (auth.canView(AppTab.zonalCash)) {
+        return (
+          menu: MainMenu.myZonal,
+          notesSub: _notesSubTab,
+          zonalSub: 1,
+          adminSub: _adminSubTab,
+        );
+      }
+    } else if (_mainMenu == MainMenu.admin) {
+      if (auth.canView(AppTab.adminUsers)) {
+        return (
+          menu: MainMenu.admin,
+          notesSub: _notesSubTab,
+          zonalSub: _zonalSubTab,
+          adminSub: 0,
+        );
+      }
+      if (auth.canView(AppTab.adminSites)) {
+        return (
+          menu: MainMenu.admin,
+          notesSub: _notesSubTab,
+          zonalSub: _zonalSubTab,
+          adminSub: 1,
+        );
+      }
+    }
+
+    // Global fallback to the first permitted tab
+    if (auth.canView(AppTab.maintenanceNotes)) {
+      return (menu: MainMenu.notes, notesSub: 0, zonalSub: 0, adminSub: 0);
+    }
+    if (auth.canView(AppTab.keepNotes)) {
+      return (menu: MainMenu.notes, notesSub: 1, zonalSub: 0, adminSub: 0);
+    }
+    if (auth.canView(AppTab.schedule)) {
+      return (menu: MainMenu.schedule, notesSub: 0, zonalSub: 0, adminSub: 0);
+    }
+    if (auth.canView(AppTab.zonalComplaints)) {
+      return (menu: MainMenu.myZonal, notesSub: 0, zonalSub: 0, adminSub: 0);
+    }
+    if (auth.canView(AppTab.zonalCash)) {
+      return (menu: MainMenu.myZonal, notesSub: 0, zonalSub: 1, adminSub: 0);
+    }
+    if (auth.canView(AppTab.divisionComplaints)) {
+      return (menu: MainMenu.myDivision, notesSub: 0, zonalSub: 0, adminSub: 0);
+    }
+    if (auth.canView(AppTab.adminUsers)) {
+      return (menu: MainMenu.admin, notesSub: 0, zonalSub: 0, adminSub: 0);
+    }
+    if (auth.canView(AppTab.adminSites)) {
+      return (menu: MainMenu.admin, notesSub: 0, zonalSub: 0, adminSub: 1);
+    }
+
+    return (
+      menu: _mainMenu,
+      notesSub: _notesSubTab,
+      zonalSub: _zonalSubTab,
+      adminSub: _adminSubTab,
+    );
+  }
+
+  bool _hasAnyPermittedTab(AuthProvider auth) {
+    return AppTab.values.any((t) => auth.canView(t));
+  }
 
   @override
   void initState() {
@@ -58,7 +197,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _initializeData());
   }
 
-  /// Ensures user profile is hydrated, then loads initial notes & schedules in parallel.
+  /// Ensures user profile is hydrated, then loads permitted initial data in parallel.
   Future<void> _initializeData() async {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     if (authProvider.profile == null) {
@@ -66,16 +205,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
     if (!mounted) return;
 
-    final notesProvider =
-        Provider.of<MaintenanceNotesProvider>(context, listen: false);
+    final futures = <Future<void>>[];
 
-    await Future.wait([
-      notesProvider.initialize(
-        isAdmin: authProvider.isAdmin,
-        userId: authProvider.currentUserId,
-      ),
-      _loadSchedules(),
-    ]);
+    if (authProvider.canView(AppTab.maintenanceNotes)) {
+      final notesProvider =
+          Provider.of<MaintenanceNotesProvider>(context, listen: false);
+      futures.add(
+        notesProvider.initialize(
+          isAdmin: authProvider.isAdmin,
+          userId: authProvider.currentUserId,
+        ),
+      );
+    }
+
+    if (authProvider.canView(AppTab.keepNotes)) {
+      final keepNotesProvider = _readKeepNotesSafe();
+      if (keepNotesProvider != null) {
+        futures.add(
+          keepNotesProvider.initialize(userId: authProvider.currentUserId),
+        );
+      }
+    }
+
+    if (authProvider.canView(AppTab.schedule)) {
+      futures.add(_loadSchedules());
+    }
+
+    if (futures.isNotEmpty) {
+      await Future.wait(futures);
+    }
   }
 
   /// Loads schedules from the provider based on the user's role.
@@ -172,10 +330,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
         Provider.of<ScheduleProvider>(context, listen: false);
     final notesProvider =
         Provider.of<MaintenanceNotesProvider>(context, listen: false);
+    final keepNotesProvider = _readKeepNotesSafe();
 
     await authProvider.signOut();
     scheduleProvider.reset();
     notesProvider.reset();
+    keepNotesProvider?.reset();
 
     if (!mounted) return;
     Navigator.of(context).pushNamedAndRemoveUntil('/', (_) => false);
@@ -184,18 +344,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    // Enforce role boundary: Field Engineers can access Schedule & Maintenance Notes
-    if (!auth.isAdmin &&
-        _mainMenu != MainMenu.schedule &&
-        _mainMenu != MainMenu.maintenanceNotes) {
-      _mainMenu = MainMenu.maintenanceNotes;
-    }
+    final hasAnyTab = _hasAnyPermittedTab(auth);
+    final resolved = _resolvePermittedSelection(auth);
+    _mainMenu = resolved.menu;
+    _notesSubTab = resolved.notesSub;
+    _zonalSubTab = resolved.zonalSub;
+    _adminSubTab = resolved.adminSub;
 
     final displayName = auth.profile?.fullName.isNotEmpty == true
         ? auth.profile!.fullName
         : (auth.profile?.email ?? '');
 
-    final bool canShare = _mainMenu == MainMenu.schedule &&
+    final bool canShare = hasAnyTab &&
+        _mainMenu == MainMenu.schedule &&
         (_scheduleSubTab == ScheduleSubTab.weekly ||
             _scheduleSubTab == ScheduleSubTab.monthly);
 
@@ -284,8 +445,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
             tooltip: _getRefreshTooltip(),
             onPressed: () {
               switch (_mainMenu) {
-                case MainMenu.maintenanceNotes:
-                  context.read<MaintenanceNotesProvider>().loadNotes();
+                case MainMenu.notes:
+                  if (_notesSubTab == 0) {
+                    context.read<MaintenanceNotesProvider>().loadNotes();
+                  } else {
+                    _readKeepNotesSafe()?.loadNotes();
+                  }
                   break;
                 case MainMenu.schedule:
                   final sched = context.read<ScheduleProvider>();
@@ -353,11 +518,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ],
       ),
       drawer: _buildDrawer(context, auth),
-      body: _buildBodyContent(auth),
+      body: hasAnyTab ? _buildBodyContent(auth) : _buildNoAccessView(),
 
-      // Floating Action Button: Add Schedule (shown ONLY in Schedule > All Schedules / My Schedules)
-      floatingActionButton: (_mainMenu == MainMenu.schedule &&
-              _scheduleSubTab == ScheduleSubTab.all)
+      // Floating Action Button: Add Schedule (shown ONLY in Schedule > All Schedules when Edit permitted)
+      floatingActionButton: (hasAnyTab &&
+              _mainMenu == MainMenu.schedule &&
+              _scheduleSubTab == ScheduleSubTab.all &&
+              auth.canEdit(AppTab.schedule))
           ? FloatingActionButton.extended(
               heroTag: 'fab_add_schedule_action',
               onPressed: () async {
@@ -383,8 +550,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   String _getRefreshTooltip() {
     switch (_mainMenu) {
-      case MainMenu.maintenanceNotes:
-        return 'Refresh Notes';
+      case MainMenu.notes:
+        return _notesSubTab == 0
+            ? 'Refresh Maintenance Notes'
+            : 'Refresh Keep Notes';
       case MainMenu.myZonal:
         return 'Refresh My Zonal';
       case MainMenu.myDivision:
@@ -398,8 +567,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   String _getViewTitle(bool isAdmin) {
     switch (_mainMenu) {
-      case MainMenu.maintenanceNotes:
-        return 'Maintenance Notes • Site-wise Tracking';
+      case MainMenu.notes:
+        return _notesSubTab == 0
+            ? 'Notes • Maintenance Notes'
+            : 'Notes • Keep Notes';
       case MainMenu.schedule:
         switch (_scheduleSubTab) {
           case ScheduleSubTab.weekly:
@@ -429,17 +600,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  /// Builds the main body content based on the selected Menu.
+  /// Builds the main body content based on the selected Menu & user permissions.
   Widget _buildBodyContent(AuthProvider auth) {
-    // Role protection: Engineers can access Schedule and Maintenance Notes
-    if (!auth.isAdmin &&
-        _mainMenu != MainMenu.schedule &&
-        _mainMenu != MainMenu.maintenanceNotes) {
-      _mainMenu = MainMenu.maintenanceNotes;
-    }
-
     switch (_mainMenu) {
+      case MainMenu.notes:
+        if (_notesSubTab == 0 && auth.canView(AppTab.maintenanceNotes)) {
+          return const MaintenanceNotesScreen(isEmbedded: true);
+        }
+        if (_notesSubTab == 1 && auth.canView(AppTab.keepNotes)) {
+          return const KeepNotesScreen(isEmbedded: true);
+        }
+        return _buildRestrictedView(
+          Icons.note_alt_outlined,
+          'Access Restricted',
+          'You do not have view permission for Notes.',
+        );
+
       case MainMenu.schedule:
+        if (!auth.canView(AppTab.schedule)) {
+          return _buildRestrictedView(
+            Icons.calendar_today_outlined,
+            'Access Restricted',
+            'You do not have view permission for Schedule.',
+          );
+        }
         final bool useScreenshot = _scheduleSubTab == ScheduleSubTab.weekly ||
             _scheduleSubTab == ScheduleSubTab.monthly;
         return Consumer<ScheduleProvider>(
@@ -475,102 +659,78 @@ class _DashboardScreenState extends State<DashboardScreen> {
           },
         );
 
-      case MainMenu.maintenanceNotes:
-        return const MaintenanceNotesScreen(isEmbedded: true);
-
       case MainMenu.myZonal:
-        if (auth.isAdmin) {
+        final canComplaints = auth.canView(AppTab.zonalComplaints);
+        final canCash = auth.canView(AppTab.zonalCash);
+        if ((_zonalSubTab == 0 && canComplaints) ||
+            (_zonalSubTab == 1 && canCash)) {
           return MyZonalView(
             key: ValueKey('zonal_view_$_zonalSubTab'),
             initialTabIndex: _zonalSubTab,
           );
-        } else {
-          return const Center(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.store_mall_directory_outlined,
-                      size: 64, color: AppColors.silverDark),
-                  SizedBox(height: 16),
-                  Text(
-                    'Administrator Access Required',
-                    style: AppTextStyles.heading3,
-                  ),
-                  SizedBox(height: 8),
-                  Text(
-                    'My Zonal is restricted to company administrators.\nPlease contact an administrator if you require access.',
-                    style: AppTextStyles.bodySmall,
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
-            ),
-          );
         }
+        return _buildRestrictedView(
+          Icons.store_mall_directory_outlined,
+          'Access Restricted',
+          'You do not have view permission for this My Zonal section.',
+        );
 
       case MainMenu.myDivision:
-        if (auth.isAdmin) {
+        if (auth.canView(AppTab.divisionComplaints)) {
           return const MyDivisionView();
-        } else {
-          return const Center(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.domain_disabled_outlined,
-                      size: 64, color: AppColors.silverDark),
-                  SizedBox(height: 16),
-                  Text(
-                    'Administrator Access Required',
-                    style: AppTextStyles.heading3,
-                  ),
-                  SizedBox(height: 8),
-                  Text(
-                    'My Division is restricted to company administrators.\nPlease contact an administrator if you require access.',
-                    style: AppTextStyles.bodySmall,
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
-            ),
-          );
         }
+        return _buildRestrictedView(
+          Icons.domain_disabled_outlined,
+          'Access Restricted',
+          'You do not have view permission for My Division.',
+        );
 
       case MainMenu.admin:
-        if (auth.isAdmin) {
+        final canUsers = auth.canView(AppTab.adminUsers);
+        final canSites = auth.canView(AppTab.adminSites);
+        if ((_adminSubTab == 0 && canUsers) ||
+            (_adminSubTab == 1 && canSites)) {
           return AdminMenuView(
             key: ValueKey('admin_view_$_adminSubTab'),
             initialTabIndex: _adminSubTab,
           );
-        } else {
-          return const Center(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.admin_panel_settings_outlined,
-                      size: 64, color: AppColors.silverDark),
-                  SizedBox(height: 16),
-                  Text(
-                    'Administrator Access Required',
-                    style: AppTextStyles.heading3,
-                  ),
-                  SizedBox(height: 8),
-                  Text(
-                    'User Management is restricted to company administrators.\nPlease contact an administrator if you require access.',
-                    style: AppTextStyles.bodySmall,
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
-            ),
-          );
         }
+        return _buildRestrictedView(
+          Icons.admin_panel_settings_outlined,
+          'Access Restricted',
+          'You do not have view permission for this Admin section.',
+        );
     }
+  }
+
+  Widget _buildNoAccessView() {
+    return _buildRestrictedView(
+      Icons.lock_outline_rounded,
+      'No Tabs Assigned',
+      'No modules are enabled for your account yet. Please contact your administrator.',
+    );
+  }
+
+  Widget _buildRestrictedView(IconData icon, String title, String message) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 64, color: AppColors.silverDark),
+            const SizedBox(height: 16),
+            Text(title, style: AppTextStyles.heading3),
+            const SizedBox(height: 8),
+            Text(
+              message,
+              style: AppTextStyles.bodySmall,
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// Builds the active sub-view for Menu 1 (Schedule).
@@ -585,20 +745,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  /// Modern navigation drawer with company branding strictly grouped into the 3 menus.
+  /// Navigation drawer showing app logo, user name only, and collapsed permission-based sections.
   Widget _buildDrawer(BuildContext context, AuthProvider auth) {
     final displayName = auth.profile?.fullName.isNotEmpty == true
         ? auth.profile!.fullName
         : (auth.profile?.email ?? 'User');
-    final email = auth.profile?.email ?? '';
     final initial =
         displayName.isNotEmpty ? displayName[0].toUpperCase() : 'U';
+
+    final showMaintNotes = auth.canView(AppTab.maintenanceNotes);
+    final showKeepNotes = auth.canView(AppTab.keepNotes);
+    final showNotesGroup = showMaintNotes || showKeepNotes;
+
+    final showSchedule = auth.canView(AppTab.schedule);
+
+    final showZonalComplaints = auth.canView(AppTab.zonalComplaints);
+    final showZonalCash = auth.canView(AppTab.zonalCash);
+    final showZonalGroup = showZonalComplaints || showZonalCash;
+
+    final showDivisionGroup = auth.canView(AppTab.divisionComplaints);
+
+    final showAdminUsers = auth.canView(AppTab.adminUsers);
+    final showAdminSites = auth.canView(AppTab.adminSites);
+    final showAdminGroup = showAdminUsers || showAdminSites;
 
     return Drawer(
       backgroundColor: Colors.white,
       child: Column(
         children: [
-          // Drawer Header with AFI Logo and Gradient
+          // Drawer Header with @F! Logo and User Name ONLY (no company text, no role badge)
           Container(
             width: double.infinity,
             padding: EdgeInsets.only(
@@ -662,31 +837,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                     const SizedBox(width: 14),
                     const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            appName,
-                            style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                              letterSpacing: 1.5,
-                            ),
-                          ),
-                          SizedBox(height: 2),
-                          Text(
-                            'AADHYA FLUID INDUSTRIES',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.accentLight,
-                              letterSpacing: 0.8,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
+                      child: Text(
+                        appName,
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          letterSpacing: 1.5,
+                        ),
                       ),
                     ),
                   ],
@@ -702,150 +860,144 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                if (email.isNotEmpty)
-                  Text(
-                    email,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w400,
-                      color: Colors.white.withValues(alpha: 0.8),
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                const SizedBox(height: 8),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: auth.isAdmin
-                        ? const Color(0xFFFEF3C7)
-                        : AppColors.forestMint,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    auth.isAdmin ? 'ADMINISTRATOR' : 'FIELD ENGINEER',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      color: auth.isAdmin
-                          ? const Color(0xFFB45309)
-                          : AppColors.primary,
-                      letterSpacing: 0.8,
-                    ),
-                  ),
-                ),
               ],
             ),
           ),
 
-          // Drawer Navigation Items (All sections collapsed by default, Maintenance Notes is default)
+          // Drawer Navigation Items (All sections collapsed by default, gated by per-tab View permission)
           Expanded(
             child: ListView(
               padding:
                   const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
               children: [
-                // ── 1. MAINTENANCE NOTES (DEFAULT DASHBOARD) ─────────────────
-                const Padding(
-                  padding: EdgeInsets.only(left: 14, bottom: 4, top: 4),
-                  child: Text(
-                    'MAIN DASHBOARD',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.silverDark,
-                      letterSpacing: 1.0,
+                // ── 1. NOTES (COLLAPSED VIEW: MAINTENANCE NOTES & KEEP NOTES) ─
+                if (showNotesGroup) ...[
+                  const Padding(
+                    padding: EdgeInsets.only(left: 14, bottom: 4, top: 4),
+                    child: Text(
+                      'NOTES',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.silverDark,
+                        letterSpacing: 1.0,
+                      ),
                     ),
                   ),
-                ),
-                _buildDrawerItem(
-                  icon: Icons.assignment_outlined,
-                  title: 'Maintenance Notes',
-                  subtitle: 'Site-wise complaints & status tracking',
-                  isSelected: _mainMenu == MainMenu.maintenanceNotes,
-                  badgeText: 'Default',
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    setState(() => _mainMenu = MainMenu.maintenanceNotes);
-                  },
-                ),
-
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                  child: Divider(color: AppColors.silverLight),
-                ),
+                  _buildDrawerExpansionTile(
+                    icon: Icons.sticky_note_2_rounded,
+                    title: 'Notes',
+                    subtitle: 'Maintenance Notes & Keep Notes',
+                    isAnyChildSelected: _mainMenu == MainMenu.notes,
+                    children: [
+                      if (showMaintNotes)
+                        _buildDrawerSubItem(
+                          icon: Icons.assignment_outlined,
+                          title: 'Maintenance Notes',
+                          isSelected:
+                              _mainMenu == MainMenu.notes && _notesSubTab == 0,
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            setState(() {
+                              _mainMenu = MainMenu.notes;
+                              _notesSubTab = 0;
+                            });
+                          },
+                        ),
+                      if (showKeepNotes)
+                        _buildDrawerSubItem(
+                          icon: Icons.lightbulb_outline_rounded,
+                          title: 'Keep Notes',
+                          isSelected:
+                              _mainMenu == MainMenu.notes && _notesSubTab == 1,
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            setState(() {
+                              _mainMenu = MainMenu.notes;
+                              _notesSubTab = 1;
+                            });
+                          },
+                        ),
+                    ],
+                  ),
+                ],
 
                 // ── 2. SCHEDULE (COLLAPSED VIEW) ─────────────────────────────
-                const Padding(
-                  padding: EdgeInsets.only(left: 14, bottom: 4),
-                  child: Text(
-                    'SCHEDULE',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.silverDark,
-                      letterSpacing: 1.0,
+                if (showSchedule) ...[
+                  if (showNotesGroup)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      child: Divider(color: AppColors.silverLight),
+                    ),
+                  const Padding(
+                    padding: EdgeInsets.only(left: 14, bottom: 4),
+                    child: Text(
+                      'SCHEDULE',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.silverDark,
+                        letterSpacing: 1.0,
+                      ),
                     ),
                   ),
-                ),
-                _buildDrawerExpansionTile(
-                  icon: Icons.calendar_today_rounded,
-                  title: 'Schedule',
-                  subtitle: auth.isAdmin
-                      ? 'Weekly, Monthly & All Schedules'
-                      : 'Weekly, Monthly & My Schedules',
-                  isAnyChildSelected: _mainMenu == MainMenu.schedule,
-                  children: [
-                    _buildDrawerSubItem(
-                      icon: Icons.view_week_rounded,
-                      title: 'Weekly View',
-                      isSelected: _mainMenu == MainMenu.schedule &&
-                          _scheduleSubTab == ScheduleSubTab.weekly,
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        setState(() {
-                          _mainMenu = MainMenu.schedule;
-                          _scheduleSubTab = ScheduleSubTab.weekly;
-                        });
-                      },
-                    ),
-                    _buildDrawerSubItem(
-                      icon: Icons.calendar_month_rounded,
-                      title: 'Monthly View',
-                      isSelected: _mainMenu == MainMenu.schedule &&
-                          _scheduleSubTab == ScheduleSubTab.monthly,
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        setState(() {
-                          _mainMenu = MainMenu.schedule;
-                          _scheduleSubTab = ScheduleSubTab.monthly;
-                        });
-                      },
-                    ),
-                    _buildDrawerSubItem(
-                      icon: Icons.table_rows_rounded,
-                      title: auth.isAdmin ? 'All Schedules' : 'My Schedules',
-                      isSelected: _mainMenu == MainMenu.schedule &&
-                          _scheduleSubTab == ScheduleSubTab.all,
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        setState(() {
-                          _mainMenu = MainMenu.schedule;
-                          _scheduleSubTab = ScheduleSubTab.all;
-                        });
-                      },
-                    ),
-                  ],
-                ),
+                  _buildDrawerExpansionTile(
+                    icon: Icons.calendar_today_rounded,
+                    title: 'Schedule',
+                    subtitle: auth.isAdmin
+                        ? 'Weekly, Monthly & All Schedules'
+                        : 'Weekly, Monthly & My Schedules',
+                    isAnyChildSelected: _mainMenu == MainMenu.schedule,
+                    children: [
+                      _buildDrawerSubItem(
+                        icon: Icons.view_week_rounded,
+                        title: 'Weekly View',
+                        isSelected: _mainMenu == MainMenu.schedule &&
+                            _scheduleSubTab == ScheduleSubTab.weekly,
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          setState(() {
+                            _mainMenu = MainMenu.schedule;
+                            _scheduleSubTab = ScheduleSubTab.weekly;
+                          });
+                        },
+                      ),
+                      _buildDrawerSubItem(
+                        icon: Icons.calendar_month_rounded,
+                        title: 'Monthly View',
+                        isSelected: _mainMenu == MainMenu.schedule &&
+                            _scheduleSubTab == ScheduleSubTab.monthly,
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          setState(() {
+                            _mainMenu = MainMenu.schedule;
+                            _scheduleSubTab = ScheduleSubTab.monthly;
+                          });
+                        },
+                      ),
+                      _buildDrawerSubItem(
+                        icon: Icons.table_rows_rounded,
+                        title: auth.isAdmin ? 'All Schedules' : 'My Schedules',
+                        isSelected: _mainMenu == MainMenu.schedule &&
+                            _scheduleSubTab == ScheduleSubTab.all,
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          setState(() {
+                            _mainMenu = MainMenu.schedule;
+                            _scheduleSubTab = ScheduleSubTab.all;
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                ],
 
-                // ── 3. ADMIN ONLY SECTIONS: MY ZONAL & ADMIN MENU ───────────
-                if (auth.isAdmin) ...[
+                // ── 3. MY ZONAL (COLLAPSED VIEW) ─────────────────────────────
+                if (showZonalGroup) ...[
                   const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                     child: Divider(color: AppColors.silverLight),
                   ),
-
-                  // ── MY ZONAL (COLLAPSED VIEW) ─────────────────────────────
                   const Padding(
                     padding: EdgeInsets.only(left: 14, bottom: 4),
                     child: Text(
@@ -864,41 +1016,44 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     subtitle: 'Complaints & Cash Checking',
                     isAnyChildSelected: _mainMenu == MainMenu.myZonal,
                     children: [
-                      _buildDrawerSubItem(
-                        icon: Icons.build_circle_outlined,
-                        title: 'Maintenance Complaints',
-                        isSelected: _mainMenu == MainMenu.myZonal &&
-                            _zonalSubTab == 0,
-                        onTap: () {
-                          Navigator.of(context).pop();
-                          setState(() {
-                            _mainMenu = MainMenu.myZonal;
-                            _zonalSubTab = 0;
-                          });
-                        },
-                      ),
-                      _buildDrawerSubItem(
-                        icon: Icons.point_of_sale_rounded,
-                        title: 'Cash Checking',
-                        isSelected: _mainMenu == MainMenu.myZonal &&
-                            _zonalSubTab == 1,
-                        onTap: () {
-                          Navigator.of(context).pop();
-                          setState(() {
-                            _mainMenu = MainMenu.myZonal;
-                            _zonalSubTab = 1;
-                          });
-                        },
-                      ),
+                      if (showZonalComplaints)
+                        _buildDrawerSubItem(
+                          icon: Icons.build_circle_outlined,
+                          title: 'Maintenance Complaints',
+                          isSelected: _mainMenu == MainMenu.myZonal &&
+                              _zonalSubTab == 0,
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            setState(() {
+                              _mainMenu = MainMenu.myZonal;
+                              _zonalSubTab = 0;
+                            });
+                          },
+                        ),
+                      if (showZonalCash)
+                        _buildDrawerSubItem(
+                          icon: Icons.point_of_sale_rounded,
+                          title: 'Cash Checking',
+                          isSelected: _mainMenu == MainMenu.myZonal &&
+                              _zonalSubTab == 1,
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            setState(() {
+                              _mainMenu = MainMenu.myZonal;
+                              _zonalSubTab = 1;
+                            });
+                          },
+                        ),
                     ],
                   ),
+                ],
 
+                // ── 4. MY DIVISION (COLLAPSED VIEW) ──────────────────────────
+                if (showDivisionGroup) ...[
                   const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                     child: Divider(color: AppColors.silverLight),
                   ),
-
-                  // ── MY DIVISION (COLLAPSED VIEW) ──────────────────────────
                   const Padding(
                     padding: EdgeInsets.only(left: 14, bottom: 4),
                     child: Text(
@@ -930,13 +1085,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                     ],
                   ),
+                ],
 
+                // ── 5. ADMIN MENU (COLLAPSED VIEW) ───────────────────────────
+                if (showAdminGroup) ...[
                   const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                     child: Divider(color: AppColors.silverLight),
                   ),
-
-                  // ── ADMIN MENU (COLLAPSED VIEW) ───────────────────────────
                   const Padding(
                     padding: EdgeInsets.only(left: 14, bottom: 4),
                     child: Text(
@@ -955,32 +1111,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     subtitle: 'Users & Sites',
                     isAnyChildSelected: _mainMenu == MainMenu.admin,
                     children: [
-                      _buildDrawerSubItem(
-                        icon: Icons.manage_accounts_rounded,
-                        title: 'Users',
-                        isSelected: _mainMenu == MainMenu.admin &&
-                            _adminSubTab == 0,
-                        onTap: () {
-                          Navigator.of(context).pop();
-                          setState(() {
-                            _mainMenu = MainMenu.admin;
-                            _adminSubTab = 0;
-                          });
-                        },
-                      ),
-                      _buildDrawerSubItem(
-                        icon: Icons.location_city_rounded,
-                        title: 'Sites',
-                        isSelected: _mainMenu == MainMenu.admin &&
-                            _adminSubTab == 1,
-                        onTap: () {
-                          Navigator.of(context).pop();
-                          setState(() {
-                            _mainMenu = MainMenu.admin;
-                            _adminSubTab = 1;
-                          });
-                        },
-                      ),
+                      if (showAdminUsers)
+                        _buildDrawerSubItem(
+                          icon: Icons.manage_accounts_rounded,
+                          title: 'Users',
+                          isSelected: _mainMenu == MainMenu.admin &&
+                              _adminSubTab == 0,
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            setState(() {
+                              _mainMenu = MainMenu.admin;
+                              _adminSubTab = 0;
+                            });
+                          },
+                        ),
+                      if (showAdminSites)
+                        _buildDrawerSubItem(
+                          icon: Icons.location_city_rounded,
+                          title: 'Sites',
+                          isSelected: _mainMenu == MainMenu.admin &&
+                              _adminSubTab == 1,
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            setState(() {
+                              _mainMenu = MainMenu.admin;
+                              _adminSubTab = 1;
+                            });
+                          },
+                        ),
                     ],
                   ),
                 ],
@@ -1008,82 +1166,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           const SizedBox(height: 8),
         ],
-      ),
-    );
-  }
-
-  Widget _buildDrawerItem({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required bool isSelected,
-    required VoidCallback onTap,
-    String? badgeText,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Material(
-        color: isSelected ? AppColors.forestMint : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-        clipBehavior: Clip.antiAlias,
-        child: ListTile(
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10)),
-        leading: Icon(
-          icon,
-          color: isSelected ? AppColors.primary : AppColors.silverDark,
-          size: 22,
-        ),
-        title: Row(
-          children: [
-            Expanded(
-              child: Text(
-                title,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                  color: isSelected ? AppColors.primary : AppColors.textPrimary,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            if (badgeText != null) ...[
-              const SizedBox(width: 6),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color:
-                      isSelected ? AppColors.primary : AppColors.forestMint,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  badgeText,
-                  style: TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w700,
-                    color: isSelected ? Colors.white : AppColors.primary,
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-        subtitle: Text(
-          subtitle,
-          style: TextStyle(
-            fontSize: 11,
-            color:
-                isSelected ? AppColors.primary : AppColors.textSecondary,
-          ),
-        ),
-        trailing: isSelected
-            ? const Icon(Icons.check_circle_rounded,
-                color: AppColors.primary, size: 18)
-            : null,
-        onTap: onTap,
-        ),
       ),
     );
   }

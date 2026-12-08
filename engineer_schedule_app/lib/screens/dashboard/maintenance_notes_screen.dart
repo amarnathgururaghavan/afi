@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/maintenance_note_model.dart';
+import '../../models/user_permissions_model.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/maintenance_notes_provider.dart';
 import '../../providers/schedule_provider.dart';
@@ -60,7 +61,7 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
     if (auth.profile?.email.isNotEmpty == true) {
       return auth.profile!.email.split('@').first;
     }
-    return 'Engineer';
+    return 'User';
   }
 
   List<String> _getAvailableSites(BuildContext context) {
@@ -466,6 +467,10 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthProvider>();
+    final canEdit = auth.canEdit(AppTab.maintenanceNotes);
+    final canDelete = auth.canDelete(AppTab.maintenanceNotes);
+
     final content = Consumer<MaintenanceNotesProvider>(
       builder: (context, notesProvider, _) {
         final groups = notesProvider.groupedNotesBySite;
@@ -490,7 +495,7 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
                     : notesProvider.error != null && notesProvider.allNotes.isEmpty
                         ? _buildErrorView(notesProvider.error!, notesProvider)
                         : groups.isEmpty
-                            ? _buildEmptyState(notesProvider)
+                            ? _buildEmptyState(notesProvider, canEdit)
                             : ListView.builder(
                                 padding: const EdgeInsets.fromLTRB(14, 10, 14, 80),
                                 itemCount: groups.length,
@@ -501,6 +506,8 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
                                   return _buildSiteGroupCard(
                                     group: group,
                                     isExpanded: isExpanded,
+                                    canEdit: canEdit,
+                                    canDelete: canDelete,
                                     onToggle: () => notesProvider
                                         .toggleSiteExpanded(group.siteName),
                                   );
@@ -517,18 +524,20 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
       return Scaffold(
         backgroundColor: AppColors.background,
         body: content,
-        floatingActionButton: FloatingActionButton.extended(
-          heroTag: 'fab_add_maintenance_note',
-          onPressed: () => _showNoteDialog(),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text(
-            'Add Note',
-            style: TextStyle(fontWeight: FontWeight.w700),
-          ),
-          backgroundColor: AppColors.primary,
-          foregroundColor: Colors.white,
-          elevation: 3,
-        ),
+        floatingActionButton: canEdit
+            ? FloatingActionButton.extended(
+                heroTag: 'fab_add_maintenance_note',
+                onPressed: () => _showNoteDialog(),
+                icon: const Icon(Icons.add_rounded),
+                label: const Text(
+                  'Add Note',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                backgroundColor: AppColors.primary,
+                foregroundColor: Colors.white,
+                elevation: 3,
+              )
+            : null,
       );
     }
 
@@ -546,18 +555,20 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
         ],
       ),
       body: content,
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab_add_maintenance_note_standalone',
-        onPressed: () => _showNoteDialog(),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text(
-          'Add Note',
-          style: TextStyle(fontWeight: FontWeight.w700),
-        ),
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
-        elevation: 3,
-      ),
+      floatingActionButton: canEdit
+          ? FloatingActionButton.extended(
+              heroTag: 'fab_add_maintenance_note_standalone',
+              onPressed: () => _showNoteDialog(),
+              icon: const Icon(Icons.add_rounded),
+              label: const Text(
+                'Add Note',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              elevation: 3,
+            )
+          : null,
     );
   }
 
@@ -905,6 +916,8 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
   Widget _buildSiteGroupCard({
     required SiteNotesGroup group,
     required bool isExpanded,
+    required bool canEdit,
+    required bool canDelete,
     required VoidCallback onToggle,
   }) {
     final openCount = group.openCount;
@@ -1055,7 +1068,11 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
                 children: [
                   for (int i = 0; i < group.notes.length; i++) ...[
                     if (i > 0) const SizedBox(height: 8),
-                    _buildComplaintItemCard(group.notes[i]),
+                    _buildComplaintItemCard(
+                      group.notes[i],
+                      canEdit: canEdit,
+                      canDelete: canDelete,
+                    ),
                   ],
                 ],
               ),
@@ -1067,7 +1084,11 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
 
   // ─── Single Complaint Item Card ───────────────────────────────────────────
 
-  Widget _buildComplaintItemCard(MaintenanceNote note) {
+  Widget _buildComplaintItemCard(
+    MaintenanceNote note, {
+    required bool canEdit,
+    required bool canDelete,
+  }) {
     final style = MaintenanceNoteStatus.getStyle(note.status);
     final formattedDate = _dateFormat.format(note.updatedAt);
 
@@ -1114,36 +1135,39 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
               ),
 
               // Action Buttons: Edit and Delete
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    icon: const Icon(
-                      Icons.edit_outlined,
-                      size: 18,
-                      color: AppColors.primary,
-                    ),
-                    tooltip: 'Edit Note',
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.all(4),
-                    constraints: const BoxConstraints(),
-                    onPressed: () => _showNoteDialog(note: note),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton(
-                    icon: const Icon(
-                      Icons.delete_outline_rounded,
-                      size: 18,
-                      color: AppColors.error,
-                    ),
-                    tooltip: 'Delete Note',
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.all(4),
-                    constraints: const BoxConstraints(),
-                    onPressed: () => _confirmDeleteNote(note),
-                  ),
-                ],
-              ),
+              if (canEdit || canDelete)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (canEdit)
+                      IconButton(
+                        icon: const Icon(
+                          Icons.edit_outlined,
+                          size: 18,
+                          color: AppColors.primary,
+                        ),
+                        tooltip: 'Edit Note',
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.all(4),
+                        constraints: const BoxConstraints(),
+                        onPressed: () => _showNoteDialog(note: note),
+                      ),
+                    if (canEdit && canDelete) const SizedBox(width: 8),
+                    if (canDelete)
+                      IconButton(
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                          color: AppColors.error,
+                        ),
+                        tooltip: 'Delete Note',
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.all(4),
+                        constraints: const BoxConstraints(),
+                        onPressed: () => _confirmDeleteNote(note),
+                      ),
+                  ],
+                ),
             ],
           ),
           const SizedBox(height: 8),
@@ -1188,7 +1212,7 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
 
   // ─── Empty & Error States ─────────────────────────────────────────────────
 
-  Widget _buildEmptyState(MaintenanceNotesProvider provider) {
+  Widget _buildEmptyState(MaintenanceNotesProvider provider, bool canEdit) {
     final hasFilters = provider.filterSite != 'ALL' ||
         provider.filterStatus != 'ALL' ||
         provider.hideClosed ||
@@ -1236,7 +1260,7 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
                 icon: const Icon(Icons.clear_all_rounded, size: 18),
                 label: const Text('Clear Filters'),
               )
-            else
+            else if (canEdit)
               FilledButton.icon(
                 onPressed: () => _showNoteDialog(),
                 icon: const Icon(Icons.add_rounded, size: 18),

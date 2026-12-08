@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'package:engineer_schedule_app/models/keep_note_model.dart';
 import 'package:engineer_schedule_app/models/maintenance_note_model.dart';
 import 'package:engineer_schedule_app/models/profile_model.dart';
 import 'package:engineer_schedule_app/models/schedule_model.dart';
+import 'package:engineer_schedule_app/models/user_permissions_model.dart';
 import 'package:engineer_schedule_app/providers/auth_provider.dart';
+import 'package:engineer_schedule_app/providers/keep_notes_provider.dart';
 import 'package:engineer_schedule_app/providers/maintenance_notes_provider.dart';
 import 'package:engineer_schedule_app/providers/schedule_provider.dart';
 import 'package:engineer_schedule_app/screens/dashboard/dashboard_screen.dart';
@@ -39,6 +42,15 @@ class _FakeAuthProvider extends ChangeNotifier implements AuthProvider {
 
   @override
   Future<void> loadProfile() async {}
+
+  @override
+  bool canView(AppTab tab) => profile?.canView(tab) ?? false;
+
+  @override
+  bool canEdit(AppTab tab) => profile?.canEdit(tab) ?? false;
+
+  @override
+  bool canDelete(AppTab tab) => profile?.canDelete(tab) ?? false;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -159,6 +171,51 @@ class _FakeMaintenanceNotesProvider extends ChangeNotifier
     bool? isAdmin,
     String? userId,
   }) async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeKeepNotesProvider extends ChangeNotifier
+    implements KeepNotesProvider {
+  @override
+  bool get isLoading => false;
+
+  @override
+  String? get error => null;
+
+  @override
+  List<KeepNote> get allNotes => const [];
+
+  @override
+  List<KeepNote> get filteredNotes => const [];
+
+  @override
+  List<KeepNote> get pinnedNotes => const [];
+
+  @override
+  List<KeepNote> get otherNotes => const [];
+
+  @override
+  String get searchQuery => '';
+
+  @override
+  String get filterScope => 'ALL';
+
+  @override
+  String get filterColor => 'ALL';
+
+  @override
+  int get totalCount => 0;
+
+  @override
+  int get pinnedTotalCount => 0;
+
+  @override
+  Future<void> initialize({String? userId}) async {}
+
+  @override
+  Future<void> loadNotes({bool silent = false}) async {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -300,6 +357,9 @@ void main() {
               ),
               ChangeNotifierProvider<MaintenanceNotesProvider>.value(
                 value: notesProvider,
+              ),
+              ChangeNotifierProvider<KeepNotesProvider>.value(
+                value: _FakeKeepNotesProvider(),
               ),
             ],
             child: const MaterialApp(home: DashboardScreen()),
