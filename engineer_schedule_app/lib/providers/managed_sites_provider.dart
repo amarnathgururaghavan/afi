@@ -3,8 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../models/managed_site_model.dart';
 import '../services/managed_sites_service.dart';
 
-/// Provider managing unified Admin site configurations and multi-module flags
-/// (Schedule, Zonal, Division).
+/// Provider managing per-user site configurations and module flags (Zonal, Division).
 class ManagedSitesProvider extends ChangeNotifier {
   final ManagedSitesService _service;
 
@@ -17,6 +16,7 @@ class ManagedSitesProvider extends ChangeNotifier {
   bool _hasLoaded = false;
   String? _error;
   String _searchQuery = '';
+  String? _currentUserId;
   final Set<String> _updatingIds = {};
 
   List<ManagedSite> get sites => List.unmodifiable(_sites);
@@ -56,7 +56,22 @@ class ManagedSitesProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> loadSites({bool silent = false}) async {
+  Future<void> loadSites({bool silent = false, String? userId}) async {
+    final cleanUid = userId?.trim();
+    final userChanged =
+        cleanUid != null && cleanUid.isNotEmpty && cleanUid != _currentUserId;
+    if (userChanged) {
+      _currentUserId = cleanUid;
+      _sites = [];
+      _cachedFiltered = null;
+      _hasLoaded = false;
+      _error = null;
+    } else if (_currentUserId == null &&
+        cleanUid != null &&
+        cleanUid.isNotEmpty) {
+      _currentUserId = cleanUid;
+    }
+
     if (!silent || !_hasLoaded) {
       _isLoading = true;
       _error = null;
@@ -64,7 +79,7 @@ class ManagedSitesProvider extends ChangeNotifier {
     }
 
     try {
-      _sites = await _service.fetchSites();
+      _sites = await _service.fetchSites(userId: _currentUserId);
       _hasLoaded = true;
       _error = null;
       _invalidateFilter();
@@ -78,6 +93,7 @@ class ManagedSitesProvider extends ChangeNotifier {
   }
 
   Future<ManagedSite> addSite({
+    String? userId,
     required String siteCode,
     required String name,
     String zone = 'TN-V',
@@ -86,7 +102,9 @@ class ManagedSitesProvider extends ChangeNotifier {
     bool isZonal = false,
     bool isDivision = false,
   }) async {
+    final effectiveUserId = userId ?? _currentUserId;
     final created = await _service.addSite(
+      userId: effectiveUserId,
       siteCode: siteCode,
       name: name,
       zone: zone,
@@ -126,6 +144,7 @@ class ManagedSitesProvider extends ChangeNotifier {
     try {
       final updated = await _service.updateSite(
         id: site.id,
+        userId: _currentUserId,
         isSchedule: isSchedule,
         isZonal: isZonal,
         isDivision: isDivision,
@@ -154,7 +173,7 @@ class ManagedSitesProvider extends ChangeNotifier {
     required String name,
     required String zone,
     required String state,
-    required bool isSchedule,
+    bool? isSchedule,
     required bool isZonal,
     required bool isDivision,
   }) async {
@@ -164,6 +183,7 @@ class ManagedSitesProvider extends ChangeNotifier {
     try {
       final updated = await _service.updateSite(
         id: site.id,
+        userId: _currentUserId,
         name: name,
         zone: zone,
         state: state,
@@ -186,9 +206,22 @@ class ManagedSitesProvider extends ChangeNotifier {
   }
 
   Future<void> deleteSite(String id) async {
-    await _service.deleteSite(id);
+    await _service.deleteSite(id, userId: _currentUserId);
     _sites = _sites.where((s) => s.id != id).toList();
     _invalidateFilter();
+    notifyListeners();
+  }
+
+  /// Clears user-scoped sites and filters (e.g., on sign-out).
+  void reset() {
+    _sites = [];
+    _cachedFiltered = null;
+    _hasLoaded = false;
+    _isLoading = false;
+    _error = null;
+    _searchQuery = '';
+    _currentUserId = null;
+    _updatingIds.clear();
     notifyListeners();
   }
 }

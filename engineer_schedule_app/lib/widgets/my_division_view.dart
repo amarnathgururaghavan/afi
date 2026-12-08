@@ -21,7 +21,10 @@ class _MyDivisionViewState extends State<MyDivisionView> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      Provider.of<DivisionProvider>(context, listen: false).initialize();
+      if (!mounted) return;
+      final auth = Provider.of<AuthProvider>(context, listen: false);
+      Provider.of<DivisionProvider>(context, listen: false)
+          .initialize(userId: auth.currentUserId);
     });
   }
 
@@ -37,7 +40,7 @@ class _MyDivisionViewState extends State<MyDivisionView> {
           provider: division,
           sectionTitle: 'DIVISION SITES',
           emptySitesMessage:
-              'No division sites added yet. Go to Admin Menu > Sites and enable Division to add one.',
+              'No division sites added yet. Go to Settings > Sites and enable Division to add one.',
           siteOutletLabel: 'Division Site',
           allowAdd: canEdit,
           allowEdit: canEdit,

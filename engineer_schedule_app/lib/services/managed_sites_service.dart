@@ -3,25 +3,38 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/managed_site_model.dart';
 import '../utils/constants.dart';
 
-/// Service managing unified sites in `public.managed_sites`, which atomically
-/// syncs target flags to `schedule_sites`, `sites` (Zonal), and `division_sites` (Division).
+/// Service managing per-user sites in `public.managed_sites`, which
+/// atomically syncs the user's Zonal (`sites`) and Division (`division_sites`) flags.
 class ManagedSitesService {
   final SupabaseClient _client;
 
   ManagedSitesService({SupabaseClient? client})
       : _client = client ?? Supabase.instance.client;
 
-  Future<List<ManagedSite>> fetchSites() async {
-    final response = await _client
-        .from(DbTables.managedSites)
-        .select('*')
-        .order('name', ascending: true);
+  String? _resolveUserId(String? userId) {
+    final clean = userId?.trim();
+    if (clean != null && clean.isNotEmpty) return clean;
+    try {
+      return _client.auth.currentUser?.id;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<ManagedSite>> fetchSites({String? userId}) async {
+    var query = _client.from(DbTables.managedSites).select('*');
+    final uid = _resolveUserId(userId);
+    if (uid != null && uid.isNotEmpty) {
+      query = query.eq('user_id', uid);
+    }
+    final response = await query.order('name', ascending: true);
     return (response as List)
         .map((row) => ManagedSite.fromJson(Map<String, dynamic>.from(row)))
         .toList();
   }
 
   Future<ManagedSite> addSite({
+    String? userId,
     required String siteCode,
     required String name,
     String? scheduleName,
@@ -38,6 +51,7 @@ class ManagedSitesService {
             : cleanName)
         .trim()
         .toUpperCase();
+    final uid = _resolveUserId(userId);
 
     if (cleanCode.isEmpty || cleanName.isEmpty) {
       throw Exception('Site code and site name are required');
@@ -47,12 +61,13 @@ class ManagedSitesService {
       final response = await _client
           .from(DbTables.managedSites)
           .insert({
+            if (uid != null && uid.isNotEmpty) 'user_id': uid,
             'site_code': cleanCode,
             'name': cleanName,
             'schedule_name': cleanSchedule,
             'zone': zone.trim().isEmpty ? 'TN-V' : zone.trim(),
             'state': state.trim().isEmpty ? 'Tamil Nadu' : state.trim(),
-            'is_schedule': isSchedule,
+            'is_schedule': false,
             'is_zonal': isZonal,
             'is_division': isDivision,
           })
@@ -70,6 +85,7 @@ class ManagedSitesService {
 
   Future<ManagedSite> updateSite({
     required String id,
+    String? userId,
     String? name,
     String? zone,
     String? state,
@@ -82,27 +98,32 @@ class ManagedSitesService {
       if (zone != null) 'zone': zone.trim().isEmpty ? 'TN-V' : zone.trim(),
       if (state != null)
         'state': state.trim().isEmpty ? 'Tamil Nadu' : state.trim(),
-      if (isSchedule != null) 'is_schedule': isSchedule,
+      if (isSchedule != null) 'is_schedule': false,
       if (isZonal != null) 'is_zonal': isZonal,
       if (isDivision != null) 'is_division': isDivision,
     };
+    final uid = _resolveUserId(userId);
 
     try {
-      final response = await _client
-          .from(DbTables.managedSites)
-          .update(payload)
-          .eq('id', id)
-          .select()
-          .single();
+      var query = _client.from(DbTables.managedSites).update(payload).eq('id', id);
+      if (uid != null && uid.isNotEmpty) {
+        query = query.eq('user_id', uid);
+      }
+      final response = await query.select().single();
       return ManagedSite.fromJson(Map<String, dynamic>.from(response));
     } catch (e) {
       throw Exception('Failed to update site: $e');
     }
   }
 
-  Future<void> deleteSite(String id) async {
+  Future<void> deleteSite(String id, {String? userId}) async {
+    final uid = _resolveUserId(userId);
     try {
-      await _client.from(DbTables.managedSites).delete().eq('id', id);
+      var query = _client.from(DbTables.managedSites).delete().eq('id', id);
+      if (uid != null && uid.isNotEmpty) {
+        query = query.eq('user_id', uid);
+      }
+      await query;
     } catch (e) {
       throw Exception('Failed to delete site: $e');
     }

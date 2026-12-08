@@ -17,9 +17,9 @@ class MaintenanceComplaintsDashboard extends StatefulWidget {
   const MaintenanceComplaintsDashboard({
     super.key,
     required this.provider,
-    this.sectionTitle = 'RETAIL OUTLETS (ZONE TN-V)',
+    this.sectionTitle = 'MY ZONAL SITES',
     this.emptySitesMessage =
-        'No sites added yet. Go to Admin Menu > Sites to add one.',
+        'No sites added yet. Go to Settings > Sites to add one.',
     this.siteOutletLabel = 'Site Outlet',
     this.allowAdd = true,
     this.allowEdit = true,

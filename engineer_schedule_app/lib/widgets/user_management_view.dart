@@ -342,29 +342,39 @@ class _UserManagementViewState extends State<UserManagementView> {
                         ),
                         child: Column(
                           children: [
-                            for (int i = 0; i < AppTab.values.length; i++) ...[
+                            for (int i = 0;
+                                i < UserPermissions.configurableTabs.length;
+                                i++) ...[
                               if (i > 0)
                                 const Divider(
                                   height: 10,
                                   color: AppColors.silverLight,
                                 ),
                               _PermissionTabRow(
-                                tab: AppTab.values[i],
-                                permission:
-                                    draftPermissions.forTab(AppTab.values[i]),
+                                tab: UserPermissions.configurableTabs[i],
+                                permission: draftPermissions.forTab(
+                                    UserPermissions.configurableTabs[i]),
                                 enabled: true,
                                 onToggleView: (next) => setModalState(() {
-                                  draftPermissions = draftPermissions
-                                      .toggleAction(AppTab.values[i], view: next);
+                                  draftPermissions =
+                                      draftPermissions.toggleAction(
+                                    UserPermissions.configurableTabs[i],
+                                    view: next,
+                                  );
                                 }),
                                 onToggleEdit: (next) => setModalState(() {
-                                  draftPermissions = draftPermissions
-                                      .toggleAction(AppTab.values[i], edit: next);
+                                  draftPermissions =
+                                      draftPermissions.toggleAction(
+                                    UserPermissions.configurableTabs[i],
+                                    edit: next,
+                                  );
                                 }),
                                 onToggleDelete: (next) => setModalState(() {
-                                  draftPermissions = draftPermissions
-                                      .toggleAction(AppTab.values[i],
-                                          delete: next);
+                                  draftPermissions =
+                                      draftPermissions.toggleAction(
+                                    UserPermissions.configurableTabs[i],
+                                    delete: next,
+                                  );
                                 }),
                               ),
                             ],
@@ -420,8 +430,7 @@ class _UserManagementViewState extends State<UserManagementView> {
                                 final nav = Navigator.of(ctx);
                                 final messenger = ScaffoldMessenger.of(context);
                                 final hasAdminTabs = draftPermissions
-                                        .canEdit(AppTab.adminUsers) ||
-                                    draftPermissions.canEdit(AppTab.adminSites);
+                                    .canEdit(AppTab.adminUsers);
                                 try {
                                   await _supabaseService.adminCreateUser(
                                     email: emailController.text.trim(),
@@ -1149,7 +1158,7 @@ class _UserManagementViewState extends State<UserManagementView> {
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(
-                              '${perms.activeTabCount}/${AppTab.values.length} Tabs',
+                              '${perms.activeTabCount}/${UserPermissions.configurableTabs.length} Tabs',
                               style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w700,
@@ -1268,26 +1277,38 @@ class _UserManagementViewState extends State<UserManagementView> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  for (int i = 0; i < AppTab.values.length; i++) ...[
+                  for (int i = 0;
+                      i < UserPermissions.configurableTabs.length;
+                      i++) ...[
                     if (i > 0)
                       const Divider(height: 8, color: AppColors.silverLight),
                     _PermissionTabRow(
-                      tab: AppTab.values[i],
-                      permission: perms.forTab(AppTab.values[i]),
+                      tab: UserPermissions.configurableTabs[i],
+                      permission:
+                          perms.forTab(UserPermissions.configurableTabs[i]),
                       enabled: canEditUsers && !isSaving,
                       onToggleView: (next) => _applyPermissions(
                         user,
-                        perms.toggleAction(AppTab.values[i], view: next),
+                        perms.toggleAction(
+                          UserPermissions.configurableTabs[i],
+                          view: next,
+                        ),
                         currentUserId: currentUserId,
                       ),
                       onToggleEdit: (next) => _applyPermissions(
                         user,
-                        perms.toggleAction(AppTab.values[i], edit: next),
+                        perms.toggleAction(
+                          UserPermissions.configurableTabs[i],
+                          edit: next,
+                        ),
                         currentUserId: currentUserId,
                       ),
                       onToggleDelete: (next) => _applyPermissions(
                         user,
-                        perms.toggleAction(AppTab.values[i], delete: next),
+                        perms.toggleAction(
+                          UserPermissions.configurableTabs[i],
+                          delete: next,
+                        ),
                         currentUserId: currentUserId,
                       ),
                     ),

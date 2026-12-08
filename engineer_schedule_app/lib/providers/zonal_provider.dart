@@ -90,6 +90,7 @@ class ZonalProvider extends ChangeNotifier {
   Timer? _realtimeDebounce;
   bool _isInitializing = false;
   bool _hasInitialized = false;
+  String? _currentUserId;
 
   ZonalProvider({
     ZonalService? service,
@@ -97,15 +98,8 @@ class ZonalProvider extends ChangeNotifier {
     bool loadCashHistory = true,
   })  : _service = service ?? ZonalService(),
         _loadCashHistory = loadCashHistory,
-        _sites = initialSites ??
-            const [
-              Site(id: 'OWP', name: 'Old Washermanpet'),
-              Site(id: 'TPT', name: 'Tondiarpet'),
-              Site(id: 'WIM', name: 'Wimco Nagar'),
-            ] {
-    if (_sites.isNotEmpty) {
-      _cashSiteId = _sites.first.id;
-    }
+        _sites = initialSites ?? const [] {
+    _cashSiteId = _sites.isNotEmpty ? _sites.first.id : '';
     _initNozzles();
   }
 
@@ -126,7 +120,7 @@ class ZonalProvider extends ChangeNotifier {
   String _searchQuery = '';
 
   // Cash Checking Form State
-  String _cashSiteId = 'OWP';
+  String _cashSiteId = '';
   DateTime _cashEntryDate = DateTime.now();
   String _cashRemarks = '';
   int _activeNozzleIndex = 0; // 0=A1, 1=A2, 2=B1, 3=B2
@@ -276,7 +270,28 @@ class ZonalProvider extends ChangeNotifier {
 
   // ─── Initialization & Loading ───────────────────────────────────────────────
 
-  Future<void> initialize({bool forceRefresh = false}) async {
+  Future<void> initialize({bool forceRefresh = false, String? userId}) async {
+    final cleanUid = userId?.trim();
+    final userChanged =
+        cleanUid != null && cleanUid.isNotEmpty && cleanUid != _currentUserId;
+    if (userChanged) {
+      _currentUserId = cleanUid;
+      _sites = const [];
+      _allComplaints = [];
+      _history = [];
+      _filterSiteId = 'ALL';
+      _cashSiteId = '';
+      _hasInitialized = false;
+      _invalidateComplaintsCache(includeBreakdowns: true);
+      _realtimeDebounce?.cancel();
+      _subscription?.unsubscribe();
+      _subscription = null;
+    } else if (_currentUserId == null &&
+        cleanUid != null &&
+        cleanUid.isNotEmpty) {
+      _currentUserId = cleanUid;
+    }
+
     if (_isInitializing) return;
     if (_hasInitialized && !forceRefresh) return;
     _isInitializing = true;
@@ -288,11 +303,11 @@ class ZonalProvider extends ChangeNotifier {
     }
 
     try {
-      final sitesFuture = _service.fetchSites();
-      final complaintsFuture = _service.fetchComplaints();
+      final sitesFuture = _service.fetchSites(userId: _currentUserId);
+      final complaintsFuture = _service.fetchComplaints(userId: _currentUserId);
       final historyFuture = _loadCashHistory
           ? _service
-              .fetchVerificationHistory()
+              .fetchVerificationHistory(userId: _currentUserId)
               .catchError((_) => <CashVerification>[])
           : Future.value(<CashVerification>[]);
 
@@ -304,7 +319,9 @@ class ZonalProvider extends ChangeNotifier {
 
       final fetchedSites = results[0] as List<Site>;
       _sites = fetchedSites;
-      if (_sites.isNotEmpty && !_sites.any((s) => s.id == _cashSiteId)) {
+      if (_sites.isEmpty) {
+        _cashSiteId = '';
+      } else if (!_sites.any((s) => s.id == _cashSiteId)) {
         _cashSiteId = _sites.first.id;
       }
       if (_filterSiteId != 'ALL' &&
@@ -330,11 +347,19 @@ class ZonalProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> loadSites() async {
+  Future<void> loadSites({String? userId}) async {
+    final effectiveUid = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : _currentUserId;
+    if (effectiveUid != null && effectiveUid != _currentUserId) {
+      _currentUserId = effectiveUid;
+    }
     try {
-      final fetchedSites = await _service.fetchSites();
+      final fetchedSites = await _service.fetchSites(userId: _currentUserId);
       _sites = fetchedSites;
-      if (_sites.isNotEmpty && !_sites.any((s) => s.id == _cashSiteId)) {
+      if (_sites.isEmpty) {
+        _cashSiteId = '';
+      } else if (!_sites.any((s) => s.id == _cashSiteId)) {
         _cashSiteId = _sites.first.id;
       }
       if (_filterSiteId != 'ALL' &&
@@ -359,6 +384,7 @@ class ZonalProvider extends ChangeNotifier {
       name: name,
       state: state,
       zone: zone,
+      userId: _currentUserId,
     );
     _sites = [..._sites, created]..sort((a, b) => a.id.compareTo(b.id));
     if (_sites.length == 1) {
@@ -369,13 +395,13 @@ class ZonalProvider extends ChangeNotifier {
 
   Future<void> deleteSite(String id) async {
     final normalized = id.trim().toUpperCase();
-    await _service.deleteSite(normalized);
+    await _service.deleteSite(normalized, userId: _currentUserId);
     _sites = _sites.where((s) => s.id != normalized).toList();
     if (_filterSiteId == normalized) {
       _filterSiteId = 'ALL';
     }
-    if (_cashSiteId == normalized && _sites.isNotEmpty) {
-      _cashSiteId = _sites.first.id;
+    if (_cashSiteId == normalized) {
+      _cashSiteId = _sites.isNotEmpty ? _sites.first.id : '';
     }
     _allComplaints.removeWhere((c) => c.siteId == normalized);
     _invalidateComplaintsCache(includeBreakdowns: true);
@@ -404,7 +430,7 @@ class ZonalProvider extends ChangeNotifier {
     }
 
     try {
-      _allComplaints = await _service.fetchComplaints();
+      _allComplaints = await _service.fetchComplaints(userId: _currentUserId);
       _invalidateComplaintsCache(includeBreakdowns: true);
       _error = null;
     } catch (e) {
@@ -419,7 +445,7 @@ class ZonalProvider extends ChangeNotifier {
 
   Future<void> loadHistory() async {
     try {
-      _history = await _service.fetchVerificationHistory();
+      _history = await _service.fetchVerificationHistory(userId: _currentUserId);
       notifyListeners();
     } catch (e) {
       debugPrint('Error loading verification history: $e');
@@ -504,7 +530,11 @@ class ZonalProvider extends ChangeNotifier {
     }
 
     try {
-      final updated = await _service.updateComplaintStatus(complaint.id, next);
+      final updated = await _service.updateComplaintStatus(
+        complaint.id,
+        next,
+        userId: _currentUserId,
+      );
       if (index != -1) {
         _allComplaints[index] = updated;
         _invalidateComplaintsCache(includeBreakdowns: true);
@@ -520,7 +550,10 @@ class ZonalProvider extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
     try {
-      final newComplaint = await _service.insertComplaint(data);
+      final newComplaint = await _service.insertComplaint(
+        data,
+        userId: _currentUserId,
+      );
       _allComplaints.insert(0, newComplaint);
       _invalidateComplaintsCache(includeBreakdowns: true);
       _error = null;
@@ -537,7 +570,11 @@ class ZonalProvider extends ChangeNotifier {
     _isLoading = true;
     notifyListeners();
     try {
-      final updated = await _service.updateComplaint(id, data);
+      final updated = await _service.updateComplaint(
+        id,
+        data,
+        userId: _currentUserId,
+      );
       final idx = _allComplaints.indexWhere((c) => c.id == id);
       if (idx != -1) {
         _allComplaints[idx] = updated;
@@ -559,7 +596,7 @@ class ZonalProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      await _service.deleteComplaint(id);
+      await _service.deleteComplaint(id, userId: _currentUserId);
     } catch (e) {
       _error = 'Failed to delete complaint: $e';
       await loadComplaints(silent: true);
@@ -643,6 +680,12 @@ class ZonalProvider extends ChangeNotifier {
   }
 
   Future<void> submitCashVerification() async {
+    if (_cashSiteId.trim().isEmpty ||
+        !_sites.any((s) => s.id == _cashSiteId)) {
+      throw Exception(
+        'Please add a Zonal site in Settings > Sites before submitting cash verification.',
+      );
+    }
     _isSubmittingCash = true;
     _error = null;
     notifyListeners();
@@ -683,7 +726,11 @@ class ZonalProvider extends ChangeNotifier {
         });
       }
 
-      final created = await _service.submitCashVerification(header, nozzlesList);
+      final created = await _service.submitCashVerification(
+        header,
+        nozzlesList,
+        userId: _currentUserId,
+      );
       _history.insert(0, created);
       resetCashForm();
     } catch (e) {
@@ -697,13 +744,36 @@ class ZonalProvider extends ChangeNotifier {
 
   Future<void> deleteVerification(String id) async {
     try {
-      await _service.deleteVerification(id);
+      await _service.deleteVerification(id, userId: _currentUserId);
       _history = _history.where((v) => v.id != id).toList();
       notifyListeners();
     } catch (e) {
       _error = 'Failed to delete verification: $e';
       rethrow;
     }
+  }
+
+  /// Clears all user-scoped sites, complaints, cash history, and subscriptions (e.g., on sign-out).
+  void reset() {
+    _realtimeDebounce?.cancel();
+    _subscription?.unsubscribe();
+    _subscription = null;
+    _sites = const [];
+    _allComplaints = [];
+    _history = [];
+    _hasInitialized = false;
+    _isInitializing = false;
+    _isLoading = false;
+    _isSubmittingCash = false;
+    _error = null;
+    _currentUserId = null;
+    _cashSiteId = '';
+    _filterSiteId = 'ALL';
+    _filterPriority = 'ALL';
+    _filterStatus = 'ALL';
+    _searchQuery = '';
+    _invalidateComplaintsCache(includeBreakdowns: true);
+    resetCashForm();
   }
 
   @override

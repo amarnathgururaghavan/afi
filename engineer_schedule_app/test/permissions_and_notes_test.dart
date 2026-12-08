@@ -208,19 +208,22 @@ class _FakeZonalService implements ZonalService {
             List<MaintenanceComplaint>.from(initialComplaints ?? const []);
 
   @override
-  Future<List<Site>> fetchSites() async => List.unmodifiable(_sites);
+  Future<List<Site>> fetchSites({String? userId}) async =>
+      List.unmodifiable(_sites);
 
   @override
   Future<List<MaintenanceComplaint>> fetchComplaints({
     String? siteId,
     String? priority,
     String? status,
+    String? userId,
   }) async =>
       List.unmodifiable(_complaints);
 
   @override
   Future<List<CashVerification>> fetchVerificationHistory({
     String? siteId,
+    String? userId,
   }) async =>
       const [];
 
@@ -471,17 +474,17 @@ void main() {
         expect(find.text('ADMINISTRATOR'), findsNothing);
         expect(find.text('FIELD ENGINEER'), findsNothing);
 
-        // Both users display all 8 tabs with View / Edit / Delete toggles
+        // Both users display the 7 configurable permission tabs (Sites moved to Settings)
         expect(find.text('Maintenance Notes'), findsNWidgets(2));
         expect(find.text('Keep Notes'), findsNWidgets(2));
-        expect(find.text('Admin • Sites'), findsNWidgets(2));
-        expect(find.text('View'), findsNWidgets(16));
-        expect(find.text('Edit'), findsNWidgets(16));
-        expect(find.text('Delete'), findsNWidgets(16));
+        expect(find.text('Admin • Sites'), findsNothing);
+        expect(find.text('View'), findsNWidgets(14));
+        expect(find.text('Edit'), findsNWidgets(14));
+        expect(find.text('Delete'), findsNWidgets(14));
 
         // Scroll down to Nandakumar R's permission rows inside ListView
         final scrollable = find.byType(Scrollable).first;
-        final maintEditFinder = find.text('Edit').at(8);
+        final maintEditFinder = find.text('Edit').at(7);
         await tester.scrollUntilVisible(
           maintEditFinder,
           150,
@@ -492,8 +495,8 @@ void main() {
         await tester.tap(maintEditFinder);
         await tester.pumpAndSettle();
 
-        // Grant View & Edit on Nandakumar's My Division tab (index 5 on 2nd user = 8 + 5 = 13)
-        final divViewFinder = find.text('Edit').at(13);
+        // Grant View & Edit on Nandakumar's My Division tab (index 5 on 2nd user = 7 + 5 = 12)
+        final divViewFinder = find.text('Edit').at(12);
         await tester.scrollUntilVisible(
           divViewFinder,
           150,

@@ -19,7 +19,7 @@ class SettingsScreen extends StatelessWidget {
     final defaultTab = themeProvider.defaultOpeningTab;
 
     final permittedTabs = DefaultOpeningTabOption.values
-        .where((opt) => auth.canView(opt.requiredPermissionTab))
+        .where((opt) => opt.isPermitted(auth.canView))
         .toList();
 
     return Scaffold(

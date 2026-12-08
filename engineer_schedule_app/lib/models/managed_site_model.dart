@@ -1,6 +1,7 @@
-/// Unified site catalog model shared across Schedule, My Zonal, and My Division.
+/// Per-user site catalog model shared across My Zonal and My Division.
 class ManagedSite {
   final String id;
+  final String? userId;
   final String siteCode;
   final String name;
   final String scheduleName;
@@ -13,6 +14,7 @@ class ManagedSite {
 
   const ManagedSite({
     required this.id,
+    this.userId,
     required this.siteCode,
     required this.name,
     required this.scheduleName,
@@ -29,6 +31,7 @@ class ManagedSite {
     final scheduleName = (json['schedule_name']?.toString() ?? '').trim();
     return ManagedSite(
       id: json['id']?.toString() ?? '',
+      userId: json['user_id']?.toString(),
       siteCode: (json['site_code']?.toString() ?? '').trim().toUpperCase(),
       name: name,
       scheduleName:
@@ -46,6 +49,7 @@ class ManagedSite {
 
   ManagedSite copyWith({
     String? id,
+    String? userId,
     String? siteCode,
     String? name,
     String? scheduleName,
@@ -58,6 +62,7 @@ class ManagedSite {
   }) {
     return ManagedSite(
       id: id ?? this.id,
+      userId: userId ?? this.userId,
       siteCode: siteCode ?? this.siteCode,
       name: name ?? this.name,
       scheduleName: scheduleName ?? this.scheduleName,

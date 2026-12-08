@@ -182,6 +182,18 @@ class TabPermission {
 
 /// Full tab permission map across every module in the application.
 class UserPermissions {
+  /// Tabs shown in Admin Menu > Users permission matrix (`Admin • Sites` moved
+  /// to per-user `Settings > Sites` so every user configures their own sites).
+  static const List<AppTab> configurableTabs = [
+    AppTab.maintenanceNotes,
+    AppTab.keepNotes,
+    AppTab.schedule,
+    AppTab.zonalComplaints,
+    AppTab.zonalCash,
+    AppTab.divisionComplaints,
+    AppTab.adminUsers,
+  ];
+
   final Map<AppTab, TabPermission> _permissions;
 
   const UserPermissions(Map<AppTab, TabPermission> permissions)
@@ -249,10 +261,10 @@ class UserPermissions {
   bool canDelete(AppTab tab) => forTab(tab).delete;
 
   int get activeTabCount =>
-      AppTab.values.where((t) => forTab(t).view).length;
+      configurableTabs.where((t) => forTab(t).view).length;
 
   List<String> get activeTabLabels =>
-      AppTab.values.where((t) => forTab(t).view).map((t) => t.label).toList();
+      configurableTabs.where((t) => forTab(t).view).map((t) => t.label).toList();
 
   UserPermissions withTabPermission(AppTab tab, TabPermission permission) {
     final next = Map<AppTab, TabPermission>.from(_permissions);

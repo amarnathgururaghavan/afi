@@ -216,18 +216,38 @@ class _FakeKeepNotesProvider extends ChangeNotifier
 }
 
 class _FakeZonalService implements ZonalService {
-  final List<Site> _sites;
-  final List<MaintenanceComplaint> _complaints;
+  final List<(String userId, Site site)> _sitesByUser;
+  final List<(String userId, MaintenanceComplaint complaint)> _complaintsByUser;
 
   _FakeZonalService({
     List<Site>? initialSites,
     List<MaintenanceComplaint>? initialComplaints,
-  })  : _sites = List<Site>.from(initialSites ?? const []),
-        _complaints =
-            List<MaintenanceComplaint>.from(initialComplaints ?? const []);
+    List<(String, Site)>? scopedSites,
+    List<(String, MaintenanceComplaint)>? scopedComplaints,
+    String defaultOwnerId = 'admin-1',
+  })  : _sitesByUser = List<(String, Site)>.from(
+          scopedSites ??
+              (initialSites ?? const [])
+                  .map((s) => (defaultOwnerId, s))
+                  .toList(),
+        ),
+        _complaintsByUser = List<(String, MaintenanceComplaint)>.from(
+          scopedComplaints ??
+              (initialComplaints ?? const [])
+                  .map((c) => (defaultOwnerId, c))
+                  .toList(),
+        );
+
+  String _uid(String? userId) =>
+      (userId != null && userId.trim().isNotEmpty) ? userId.trim() : 'admin-1';
 
   @override
-  Future<List<Site>> fetchSites() async => List.unmodifiable(_sites);
+  Future<List<Site>> fetchSites({String? userId}) async {
+    final target = _uid(userId);
+    return List.unmodifiable(
+      _sitesByUser.where((e) => e.$1 == target).map((e) => e.$2).toList(),
+    );
+  }
 
   @override
   Future<Site> addSite({
@@ -235,16 +255,20 @@ class _FakeZonalService implements ZonalService {
     required String name,
     String state = 'Tamil Nadu',
     String zone = 'Division',
+    String? userId,
   }) async {
+    final target = _uid(userId);
     final created = Site(id: id, name: name, state: state, zone: zone);
-    _sites.add(created);
+    _sitesByUser.add((target, created));
     return created;
   }
 
   @override
-  Future<void> deleteSite(String id) async {
-    _sites.removeWhere((s) => s.id == id);
-    _complaints.removeWhere((c) => c.siteId == id);
+  Future<void> deleteSite(String id, {String? userId}) async {
+    final target = _uid(userId);
+    _sitesByUser.removeWhere((e) => e.$1 == target && e.$2.id == id);
+    _complaintsByUser
+        .removeWhere((e) => e.$1 == target && e.$2.siteId == id);
   }
 
   @override
@@ -252,12 +276,21 @@ class _FakeZonalService implements ZonalService {
     String? siteId,
     String? priority,
     String? status,
-  }) async =>
-      List.unmodifiable(_complaints);
+    String? userId,
+  }) async {
+    final target = _uid(userId);
+    return List.unmodifiable(
+      _complaintsByUser
+          .where((e) => e.$1 == target)
+          .map((e) => e.$2)
+          .toList(),
+    );
+  }
 
   @override
   Future<List<CashVerification>> fetchVerificationHistory({
     String? siteId,
+    String? userId,
   }) async =>
       const [];
 
@@ -274,17 +307,24 @@ class _FakeManagedSitesService implements ManagedSitesService {
     this.onChanged,
   }) : _sites = List<ManagedSite>.from(initialSites ?? const []);
 
-  List<ManagedSite> get currentSites => List.unmodifiable(_sites);
+  List<ManagedSite> currentSitesFor(String? userId) {
+    final clean = userId?.trim();
+    if (clean == null || clean.isEmpty) return List.unmodifiable(_sites);
+    return List.unmodifiable(
+      _sites.where((s) => (s.userId ?? 'admin-1') == clean),
+    );
+  }
 
   @override
-  Future<List<ManagedSite>> fetchSites() async {
-    final sorted = List<ManagedSite>.from(_sites)
+  Future<List<ManagedSite>> fetchSites({String? userId}) async {
+    final sorted = List<ManagedSite>.from(currentSitesFor(userId))
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     return sorted;
   }
 
   @override
   Future<ManagedSite> addSite({
+    String? userId,
     required String siteCode,
     required String name,
     String? scheduleName,
@@ -294,6 +334,8 @@ class _FakeManagedSitesService implements ManagedSitesService {
     bool isZonal = false,
     bool isDivision = false,
   }) async {
+    final uid =
+        (userId != null && userId.trim().isNotEmpty) ? userId.trim() : 'admin-1';
     final cleanCode = siteCode.trim().toUpperCase();
     final cleanName = name.trim();
     final cleanSchedule =
@@ -304,12 +346,13 @@ class _FakeManagedSitesService implements ManagedSitesService {
             .toUpperCase();
     final created = ManagedSite(
       id: 'ms-${_sites.length + 1}',
+      userId: uid,
       siteCode: cleanCode,
       name: cleanName,
       scheduleName: cleanSchedule,
       zone: zone,
       state: state,
-      isSchedule: isSchedule,
+      isSchedule: false,
       isZonal: isZonal,
       isDivision: isDivision,
     );
@@ -321,6 +364,7 @@ class _FakeManagedSitesService implements ManagedSitesService {
   @override
   Future<ManagedSite> updateSite({
     required String id,
+    String? userId,
     String? name,
     String? zone,
     String? state,
@@ -334,7 +378,7 @@ class _FakeManagedSitesService implements ManagedSitesService {
       name: name ?? _sites[idx].name,
       zone: zone ?? _sites[idx].zone,
       state: state ?? _sites[idx].state,
-      isSchedule: isSchedule ?? _sites[idx].isSchedule,
+      isSchedule: false,
       isZonal: isZonal ?? _sites[idx].isZonal,
       isDivision: isDivision ?? _sites[idx].isDivision,
     );
@@ -344,7 +388,7 @@ class _FakeManagedSitesService implements ManagedSitesService {
   }
 
   @override
-  Future<void> deleteSite(String id) async {
+  Future<void> deleteSite(String id, {String? userId}) async {
     _sites.removeWhere((s) => s.id == id);
     onChanged?.call(_sites);
   }
@@ -384,40 +428,96 @@ Widget _buildTestApp({
 }
 
 void main() {
-  group('My Division & Unified Sites Tab', () {
+  group('Per-User Zonal, Division & Settings Sites Tab', () {
     testWidgets(
-      'Admin can navigate to My Division > Maintenance Complaints and Admin Menu > Sites with 3 selectable site types',
+      'Users manage only their own Zonal & Division sites in Settings > Sites and view only their own complaints',
       (WidgetTester tester) async {
         final auth = _FakeAuthProvider(
           isAdmin: true,
+          currentUserId: 'admin-1',
           profile: const ProfileModel(
             id: 'admin-1',
             email: 'admin@test.com',
-            fullName: 'Admin User',
+            fullName: 'Amarnath Guru G R',
             role: 'admin',
           ),
         );
         final zonalService = _FakeZonalService(
-          initialSites: const [Site(id: 'OWP', name: 'Old Washermanpet')],
+          scopedSites: const [
+            ('admin-1', Site(id: 'OWP', name: 'Old Washermanpet')),
+            ('user-2', Site(id: 'MAD', name: 'Madurai')),
+          ],
+          scopedComplaints: const [
+            (
+              'admin-1',
+              MaintenanceComplaint(
+                id: 'MNT-OWP-1',
+                siteId: 'OWP',
+                equipment: 'Admin Dispenser',
+                category: 'Flow',
+                problem: 'Leaking nozzle',
+                priority: 'P1 - Critical',
+                status: 'Pending',
+              ),
+            ),
+            (
+              'user-2',
+              MaintenanceComplaint(
+                id: 'MNT-MAD-1',
+                siteId: 'MAD',
+                equipment: 'Other User Pump',
+                category: 'Electrical',
+                problem: 'Secret complaint from user-2',
+                priority: 'P1 - Critical',
+                status: 'Pending',
+              ),
+            ),
+          ],
         );
         final zonal = ZonalProvider(service: zonalService);
         final divisionService = _FakeZonalService(
-          initialSites: const [
-            Site(
-              id: 'DIV1',
-              name: 'Chennai North Division',
-              zone: 'DIV-1',
+          scopedSites: const [
+            (
+              'admin-1',
+              Site(
+                id: 'DIV1',
+                name: 'Chennai North Division',
+                zone: 'DIV-1',
+              ),
+            ),
+            (
+              'user-2',
+              Site(
+                id: 'DIV2',
+                name: 'Other User Division',
+                zone: 'DIV-2',
+              ),
             ),
           ],
-          initialComplaints: const [
-            MaintenanceComplaint(
-              id: 'DIVMNT-1',
-              siteId: 'DIV1',
-              equipment: 'Main Breaker Panel',
-              category: 'Electrical',
-              problem: 'Trip fault on feeder 2',
-              priority: 'P1 - Critical',
-              status: 'Pending',
+          scopedComplaints: const [
+            (
+              'admin-1',
+              MaintenanceComplaint(
+                id: 'DIVMNT-1',
+                siteId: 'DIV1',
+                equipment: 'Main Breaker Panel',
+                category: 'Electrical',
+                problem: 'Trip fault on feeder 2',
+                priority: 'P1 - Critical',
+                status: 'Pending',
+              ),
+            ),
+            (
+              'user-2',
+              MaintenanceComplaint(
+                id: 'DIVMNT-2',
+                siteId: 'DIV2',
+                equipment: 'Other User Breaker',
+                category: 'Electrical',
+                problem: 'Other user complaint',
+                priority: 'P2 - High',
+                status: 'Pending',
+              ),
             ),
           ],
         );
@@ -428,49 +528,61 @@ void main() {
           initialSites: const [
             ManagedSite(
               id: 'ms-1',
+              userId: 'admin-1',
               siteCode: 'DIV1',
               name: 'Chennai North Division',
               scheduleName: 'CHENNAI NORTH DIVISION',
               zone: 'DIV-1',
-              isSchedule: false,
               isZonal: false,
               isDivision: true,
             ),
             ManagedSite(
               id: 'ms-2',
+              userId: 'admin-1',
               siteCode: 'OWP',
               name: 'Old Washermanpet',
               scheduleName: 'OLD WASHERMANPET',
               zone: 'TN-V',
-              isSchedule: false,
+              isZonal: true,
+              isDivision: false,
+            ),
+            ManagedSite(
+              id: 'ms-3',
+              userId: 'user-2',
+              siteCode: 'MAD',
+              name: 'Madurai',
+              scheduleName: 'MADURAI',
+              zone: 'TN-S',
               isZonal: true,
               isDivision: false,
             ),
           ],
           onChanged: (sites) {
-            zonalService._sites
+            zonalService._sitesByUser
               ..clear()
               ..addAll(
-                sites
-                    .where((s) => s.isZonal)
-                    .map((s) => Site(id: s.siteCode, name: s.name, zone: s.zone)),
+                sites.where((s) => s.isZonal).map(
+                      (s) => (
+                        s.userId ?? 'admin-1',
+                        Site(id: s.siteCode, name: s.name, zone: s.zone),
+                      ),
+                    ),
               );
-            divisionService._sites
+            divisionService._sitesByUser
               ..clear()
               ..addAll(
-                sites
-                    .where((s) => s.isDivision)
-                    .map((s) => Site(id: s.siteCode, name: s.name, zone: s.zone)),
+                sites.where((s) => s.isDivision).map(
+                      (s) => (
+                        s.userId ?? 'admin-1',
+                        Site(id: s.siteCode, name: s.name, zone: s.zone),
+                      ),
+                    ),
               );
           },
         );
         final managedSites = ManagedSitesProvider(service: managedService);
         final schedule = _FakeScheduleProvider(
-          initialSites: const [],
-          onFetchSites: () async => managedService.currentSites
-              .where((s) => s.isSchedule)
-              .map((s) => s.scheduleName)
-              .toList(),
+          initialSites: const ['OLD WASHERMANPET', 'REDHILLS'],
         );
 
         await tester.pumpWidget(
@@ -484,7 +596,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 1. Open Drawer -> scroll down -> expand My Division -> tap Maintenance Complaints
+        // 1. Open Drawer -> expand My Division -> only own Division site & complaint visible
         await tester.tap(find.byTooltip('Open Menu'));
         await tester.pumpAndSettle();
         final drawerScrollable = find.descendant(
@@ -509,9 +621,38 @@ void main() {
         expect(find.text('DIVISION SITES'), findsOneWidget);
         expect(find.text('Chennai North Division'), findsOneWidget);
         expect(find.text('Main Breaker Panel'), findsOneWidget);
+        expect(find.text('Other User Division'), findsNothing);
+        expect(find.text('Other User Breaker'), findsNothing);
         expect(find.text('Add Complaint'), findsOneWidget);
 
-        // 2. Open Drawer -> Admin Menu -> Sites (unified Schedule / Zonal / Division)
+        // 2. Open Drawer -> My Zonal -> only own Zonal site & complaint visible
+        await tester.tap(find.byTooltip('Open Menu'));
+        await tester.pumpAndSettle();
+        final drawerScrollableZonal = find.descendant(
+          of: find.byType(Drawer),
+          matching: find.byType(Scrollable),
+        ).first;
+        await tester.scrollUntilVisible(
+          find.text('My Zonal'),
+          200,
+          scrollable: drawerScrollableZonal,
+        );
+        await tester.ensureVisible(find.text('My Zonal'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('My Zonal'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Maintenance Complaints').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Maintenance Complaints').first);
+        await tester.pumpAndSettle();
+
+        expect(find.text('My Zonal • Maintenance Complaints'), findsOneWidget);
+        expect(find.text('Old Washermanpet'), findsOneWidget);
+        expect(find.text('Admin Dispenser'), findsOneWidget);
+        expect(find.text('Madurai'), findsNothing);
+        expect(find.text('Other User Pump'), findsNothing);
+
+        // 3. Open Drawer -> Verify Admin Menu no longer has Sites; Settings now holds Sites
         await tester.tap(find.byTooltip('Open Menu'));
         await tester.pumpAndSettle();
         final drawerScrollable2 = find.descendant(
@@ -527,37 +668,38 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Admin Menu'));
         await tester.pumpAndSettle();
+        expect(find.text('Users'), findsOneWidget);
+        expect(find.text('Sites'), findsNothing);
+
+        await tester.scrollUntilVisible(
+          find.text('Settings'),
+          200,
+          scrollable: drawerScrollable2,
+        );
+        await tester.ensureVisible(find.text('Settings'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Settings'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Sites'),
+          100,
+          scrollable: drawerScrollable2,
+        );
         await tester.ensureVisible(find.text('Sites'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Sites'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Admin Menu • Sites'), findsOneWidget);
-        expect(find.text('Sites'), findsWidgets);
-        expect(find.text('Schedule Sites'), findsNothing);
-        expect(find.text('Zonal Sites'), findsNothing);
-        expect(find.text('Division Sites'), findsNothing);
-
-        // Both unified sites show directly with 3 multi-select toggles
+        expect(find.text('Settings • Sites'), findsOneWidget);
+        expect(find.text('My Sites'), findsOneWidget);
+        // Only own sites shown (Madurai belonging to user-2 is hidden)
         expect(find.text('Chennai North Division'), findsOneWidget);
         expect(find.text('Old Washermanpet'), findsOneWidget);
-        expect(find.text('Schedule'), findsNWidgets(2));
+        expect(find.text('Madurai'), findsNothing);
         expect(find.text('Zonal'), findsNWidgets(2));
         expect(find.text('Division'), findsNWidgets(2));
 
-        // Toggle Schedule ON for Old Washermanpet (now Zonal + Schedule active)
-        await tester.tap(find.text('Schedule').last);
-        await tester.pumpAndSettle();
-
-        final owpAfterSchedule =
-            managedSites.sites.firstWhere((s) => s.siteCode == 'OWP');
-        expect(owpAfterSchedule.isZonal, isTrue);
-        expect(owpAfterSchedule.isSchedule, isTrue);
-        expect(owpAfterSchedule.isDivision, isFalse);
-        expect(schedule.scheduleSites, contains('OLD WASHERMANPET'));
-        expect(zonal.sites.map((s) => s.id), contains('OWP'));
-
-        // Toggle Zonal ON for Chennai North Division (now Zonal + Division active)
+        // Toggle Zonal ON for Chennai North Division -> updates only admin-1's Zonal sites
         await tester.tap(find.text('Zonal').first);
         await tester.pumpAndSettle();
 
@@ -567,27 +709,99 @@ void main() {
         expect(div1AfterZonal.isDivision, isTrue);
         expect(zonal.sites.map((s) => s.id), containsAll(['OWP', 'DIV1']));
         expect(division.sites.map((s) => s.id), contains('DIV1'));
+        // Shared schedule sites list stays untouched
+        expect(schedule.scheduleSites, ['OLD WASHERMANPET', 'REDHILLS']);
       },
     );
 
     testWidgets(
-      'Field Engineer does not see My Division or Admin Menu in drawer',
+      'Regular engineer with Zonal access sees Settings > Sites for their own sites only, while Admin Menu stays hidden',
       (WidgetTester tester) async {
+        const engineerPerms = UserPermissions({
+          AppTab.maintenanceNotes: TabPermission.all,
+          AppTab.keepNotes: TabPermission.all,
+          AppTab.schedule: TabPermission.all,
+          AppTab.zonalComplaints: TabPermission.all,
+          AppTab.zonalCash: TabPermission.all,
+          AppTab.divisionComplaints: TabPermission.none,
+          AppTab.adminUsers: TabPermission.none,
+          AppTab.adminSites: TabPermission.none,
+        });
         final auth = _FakeAuthProvider(
           isAdmin: false,
           currentUserId: 'eng-1',
           profile: const ProfileModel(
             id: 'eng-1',
             email: 'eng@test.com',
-            fullName: 'Field Engineer',
+            fullName: 'Murugan',
             role: 'user',
+            permissions: engineerPerms,
           ),
         );
-        final zonal = ZonalProvider(service: _FakeZonalService());
+        final zonalService = _FakeZonalService(
+          scopedSites: const [
+            ('admin-1', Site(id: 'OWP', name: 'Old Washermanpet')),
+            ('eng-1', Site(id: 'MDU', name: 'Madurai Own')),
+          ],
+          scopedComplaints: const [
+            (
+              'admin-1',
+              MaintenanceComplaint(
+                id: 'MNT-OWP-1',
+                siteId: 'OWP',
+                equipment: 'Admin Only Equipment',
+                category: 'Flow',
+                problem: 'Admin problem',
+                priority: 'P1 - Critical',
+                status: 'Pending',
+              ),
+            ),
+            (
+              'eng-1',
+              MaintenanceComplaint(
+                id: 'MNT-MDU-1',
+                siteId: 'MDU',
+                equipment: 'Murugan Own Pump',
+                category: 'Flow',
+                problem: 'Seal replacement',
+                priority: 'P2 - High',
+                status: 'Pending',
+              ),
+            ),
+          ],
+        );
+        final zonal = ZonalProvider(service: zonalService);
         final division = DivisionProvider(service: _FakeZonalService());
+        final managedSites = ManagedSitesProvider(
+          service: _FakeManagedSitesService(
+            initialSites: const [
+              ManagedSite(
+                id: 'ms-admin',
+                userId: 'admin-1',
+                siteCode: 'OWP',
+                name: 'Old Washermanpet',
+                scheduleName: 'OLD WASHERMANPET',
+                isZonal: true,
+              ),
+              ManagedSite(
+                id: 'ms-eng',
+                userId: 'eng-1',
+                siteCode: 'MDU',
+                name: 'Madurai Own',
+                scheduleName: 'MADURAI OWN',
+                isZonal: true,
+              ),
+            ],
+          ),
+        );
 
         await tester.pumpWidget(
-          _buildTestApp(auth: auth, zonal: zonal, division: division),
+          _buildTestApp(
+            auth: auth,
+            zonal: zonal,
+            division: division,
+            managedSites: managedSites,
+          ),
         );
         await tester.pumpAndSettle();
 
@@ -595,8 +809,67 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('My Division'), findsNothing);
-        expect(find.text('My Zonal'), findsNothing);
+        expect(find.text('My Zonal'), findsOneWidget);
         expect(find.text('Admin Menu'), findsNothing);
+
+        // Open Settings -> Sites: Murugan manages own sites without needing Admin Menu
+        final drawerScroll = find.descendant(
+          of: find.byType(Drawer),
+          matching: find.byType(Scrollable),
+        ).first;
+        await tester.scrollUntilVisible(
+          find.text('Settings'),
+          200,
+          scrollable: drawerScroll,
+        );
+        await tester.ensureVisible(find.text('Settings'));
+        await tester.pumpAndSettle();
+        expect(find.text('Settings'), findsOneWidget);
+
+        await tester.tap(find.text('Settings'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Sites'),
+          100,
+          scrollable: drawerScroll,
+        );
+        await tester.ensureVisible(find.text('Sites'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Sites'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Settings • Sites'), findsOneWidget);
+        expect(find.text('Madurai Own'), findsOneWidget);
+        expect(find.text('Old Washermanpet'), findsNothing);
+        // Shared Schedule Sites dialog is only shown to admins
+        expect(find.text('Schedule Sites'), findsNothing);
+
+        // Open My Zonal -> Maintenance Complaints: sees only eng-1's own site & complaint
+        await tester.tap(find.byTooltip('Open Menu'));
+        await tester.pumpAndSettle();
+        final drawerScroll2 = find.descendant(
+          of: find.byType(Drawer),
+          matching: find.byType(Scrollable),
+        ).first;
+        await tester.scrollUntilVisible(
+          find.text('My Zonal'),
+          200,
+          scrollable: drawerScroll2,
+        );
+        await tester.ensureVisible(find.text('My Zonal'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('My Zonal'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Maintenance Complaints'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Maintenance Complaints'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('My Zonal • Maintenance Complaints'), findsOneWidget);
+        expect(find.text('Madurai Own'), findsOneWidget);
+        expect(find.text('Murugan Own Pump'), findsOneWidget);
+        expect(find.text('Old Washermanpet'), findsNothing);
+        expect(find.text('Admin Only Equipment'), findsNothing);
       },
     );
   });

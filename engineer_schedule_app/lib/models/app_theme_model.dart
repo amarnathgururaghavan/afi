@@ -164,7 +164,7 @@ enum DefaultOpeningTabOption {
   zonalCash,
   divisionComplaints,
   adminUsers,
-  adminSites,
+  settingsSites,
 }
 
 extension DefaultOpeningTabMetadata on DefaultOpeningTabOption {
@@ -188,8 +188,8 @@ extension DefaultOpeningTabMetadata on DefaultOpeningTabOption {
         return 'division_complaints';
       case DefaultOpeningTabOption.adminUsers:
         return 'admin_users';
-      case DefaultOpeningTabOption.adminSites:
-        return 'admin_sites';
+      case DefaultOpeningTabOption.settingsSites:
+        return 'settings_sites';
     }
   }
 
@@ -213,12 +213,12 @@ extension DefaultOpeningTabMetadata on DefaultOpeningTabOption {
         return 'My Division • Complaints';
       case DefaultOpeningTabOption.adminUsers:
         return 'Admin Menu • Users';
-      case DefaultOpeningTabOption.adminSites:
-        return 'Admin Menu • Sites';
+      case DefaultOpeningTabOption.settingsSites:
+        return 'Settings • Sites';
     }
   }
 
-  AppTab get requiredPermissionTab {
+  AppTab? get requiredPermissionTab {
     switch (this) {
       case DefaultOpeningTabOption.notesMaintenance:
         return AppTab.maintenanceNotes;
@@ -236,18 +236,27 @@ extension DefaultOpeningTabMetadata on DefaultOpeningTabOption {
         return AppTab.divisionComplaints;
       case DefaultOpeningTabOption.adminUsers:
         return AppTab.adminUsers;
-      case DefaultOpeningTabOption.adminSites:
-        return AppTab.adminSites;
+      case DefaultOpeningTabOption.settingsSites:
+        return null;
     }
   }
 
-  IconData get icon => requiredPermissionTab.icon;
+  bool isPermitted(bool Function(AppTab) canView) {
+    final tab = requiredPermissionTab;
+    return tab == null || canView(tab);
+  }
+
+  IconData get icon =>
+      requiredPermissionTab?.icon ?? Icons.location_city_rounded;
 
   static DefaultOpeningTabOption fromKey(String? raw) {
     if (raw == null || raw.trim().isEmpty) {
       return DefaultOpeningTabOption.notesMaintenance;
     }
     final norm = raw.trim().toLowerCase();
+    if (norm == 'admin_sites') {
+      return DefaultOpeningTabOption.settingsSites;
+    }
     for (final opt in DefaultOpeningTabOption.values) {
       if (opt.key == norm) return opt;
     }

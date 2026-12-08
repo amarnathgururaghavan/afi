@@ -25,8 +25,10 @@ class _MyZonalViewState extends State<MyZonalView> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final auth = Provider.of<AuthProvider>(context, listen: false);
       final zonal = Provider.of<ZonalProvider>(context, listen: false);
-      zonal.initialize();
+      zonal.initialize(userId: auth.currentUserId);
     });
   }
 
@@ -50,6 +52,8 @@ class _MyZonalViewState extends State<MyZonalView> {
           children: [
             MaintenanceComplaintsDashboard(
               provider: zonal,
+              emptySitesMessage:
+                  'No zonal sites added yet. Go to Settings > Sites and enable Zonal to add one.',
               allowAdd: canEditComplaints,
               allowEdit: canEditComplaints,
               allowDelete: canDeleteComplaints,
@@ -268,24 +272,37 @@ class _CashVerificationFormState extends State<_CashVerificationForm> {
                     children: [
                       const Text('RETAIL OUTLET', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.silverDark)),
                       const SizedBox(height: 4),
-                      DropdownButton<String>(
-                        value: zonal.sites.any((s) => s.id == zonal.cashSiteId)
-                            ? zonal.cashSiteId
-                            : (zonal.sites.isNotEmpty ? zonal.sites.first.id : null),
-                        isExpanded: true,
-                        underline: const SizedBox.shrink(),
-                        items: zonal.sites
-                            .map(
-                              (s) => DropdownMenuItem(
-                                value: s.id,
-                                child: Text('${s.name} (${s.id})'),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (val) {
-                          if (val != null) zonal.setCashSiteId(val);
-                        },
-                      ),
+                      if (zonal.sites.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            'No Zonal sites yet (add in Settings > Sites)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppColors.textSecondary,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        )
+                      else
+                        DropdownButton<String>(
+                          value: zonal.sites.any((s) => s.id == zonal.cashSiteId)
+                              ? zonal.cashSiteId
+                              : zonal.sites.first.id,
+                          isExpanded: true,
+                          underline: const SizedBox.shrink(),
+                          items: zonal.sites
+                              .map(
+                                (s) => DropdownMenuItem(
+                                  value: s.id,
+                                  child: Text('${s.name} (${s.id})'),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (val) {
+                            if (val != null) zonal.setCashSiteId(val);
+                          },
+                        ),
                     ],
                   ),
                 ),
@@ -707,7 +724,7 @@ class _CashVerificationFormState extends State<_CashVerificationForm> {
                 zonal.isSubmittingCash ? 'Saving Verification...' : 'Submit 4-Nozzle Verification',
                 style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
               ),
-              onPressed: zonal.isSubmittingCash
+              onPressed: (zonal.isSubmittingCash || zonal.sites.isEmpty)
                   ? null
                   : () async {
                       try {

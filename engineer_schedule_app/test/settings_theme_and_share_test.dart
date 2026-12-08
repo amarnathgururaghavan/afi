@@ -230,19 +230,21 @@ class _FakeKeepNotesProvider extends ChangeNotifier
 
 class _FakeZonalService implements ZonalService {
   @override
-  Future<List<Site>> fetchSites() async => const [];
+  Future<List<Site>> fetchSites({String? userId}) async => const [];
 
   @override
   Future<List<MaintenanceComplaint>> fetchComplaints({
     String? siteId,
     String? priority,
     String? status,
+    String? userId,
   }) async =>
       const [];
 
   @override
   Future<List<CashVerification>> fetchVerificationHistory({
     String? siteId,
+    String? userId,
   }) async =>
       const [];
 
@@ -592,6 +594,7 @@ void main() {
 
         expect(find.text('Notes • Maintenance Notes'), findsOneWidget);
         expect(find.text('Notes • Keep Notes'), findsOneWidget);
+        expect(find.text('Settings • Sites'), findsOneWidget);
         expect(find.text('Schedule • Weekly View'), findsNothing);
         expect(find.text('My Division • Complaints'), findsNothing);
         expect(find.text('Admin Menu • Users'), findsNothing);

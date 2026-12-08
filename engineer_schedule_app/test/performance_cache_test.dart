@@ -57,7 +57,7 @@ class _CountingZonalService implements ZonalService {
   int fetchComplaintsCount = 0;
 
   @override
-  Future<List<Site>> fetchSites() async {
+  Future<List<Site>> fetchSites({String? userId}) async {
     fetchSitesCount++;
     return const [
       Site(id: 'OWP', name: 'Old Washermanpet'),
@@ -70,6 +70,7 @@ class _CountingZonalService implements ZonalService {
     String? siteId,
     String? priority,
     String? status,
+    String? userId,
   }) async {
     fetchComplaintsCount++;
     return const [
@@ -97,6 +98,7 @@ class _CountingZonalService implements ZonalService {
   @override
   Future<List<CashVerification>> fetchVerificationHistory({
     String? siteId,
+    String? userId,
   }) async =>
       const [];
 
@@ -164,9 +166,19 @@ void main() {
         expect(provider.filteredComplaints.length, 1);
         expect(provider.filteredComplaints.first.id, 'c1');
 
-        await provider.initialize(forceRefresh: true);
+        await provider.initialize(forceRefresh: true, userId: 'u1');
         expect(service.fetchSitesCount, 2);
         expect(service.fetchComplaintsCount, 2);
+
+        // Switching user invalidates cache automatically without forceRefresh
+        await provider.initialize(userId: 'u2');
+        expect(service.fetchSitesCount, 3);
+        expect(service.fetchComplaintsCount, 3);
+
+        // Reset clears sites and complaints cleanly
+        provider.reset();
+        expect(provider.sites, isEmpty);
+        expect(provider.filteredComplaints, isEmpty);
       },
     );
   });
