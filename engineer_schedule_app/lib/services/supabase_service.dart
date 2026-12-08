@@ -107,6 +107,28 @@ class SupabaseService implements ScheduleRepository {
     }
   }
 
+  Future<ProfileModel> updateUserPreferences({
+    required String userId,
+    String? preferredTheme,
+    String? defaultOpeningTab,
+  }) async {
+    try {
+      final payload = <String, dynamic>{
+        if (preferredTheme != null) 'preferred_theme': preferredTheme,
+        if (defaultOpeningTab != null) 'default_opening_tab': defaultOpeningTab,
+      };
+      final data = await _client
+          .from(DbTables.profiles)
+          .update(payload)
+          .eq('id', userId)
+          .select()
+          .single();
+      return ProfileModel.fromJson(Map<String, dynamic>.from(data));
+    } catch (e) {
+      throw Exception('Failed to update preferences: $e');
+    }
+  }
+
   Future<void> adminDeleteUser(String userId) async {
     try {
       await _client.rpc('admin_delete_user', params: {

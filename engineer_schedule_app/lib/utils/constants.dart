@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/app_theme_model.dart';
 
 // ─── Supabase Configuration ───────────────────────────────────────────────────
 // Project: Project 01 (dxnhamtphxfehdjjuepr)
@@ -36,24 +37,26 @@ const List<String> kPredefinedSites = [
   'REDHILLS',
 ];
 
-// ─── Colors (Deep Forest Green & Modern Silver Theme) ──────────────────────────
+// ─── Colors (Theme-Driven Palette) ────────────────────────────────────────────
 class AppColors {
   AppColors._();
 
-  // Deep Forest Green
-  static const Color primary = Color(0xFF1B4332);        // Rich Deep Forest Green
-  static const Color primaryLight = Color(0xFF2D6A4F);   // Forest Pine Green
-  static const Color primaryDark = Color(0xFF081C15);    // Dark Pine Forest
-  static const Color forestEmerald = Color(0xFF40916C);  // Emerald Accent
-  static const Color forestMint = Color(0xFFD8F3DC);     // Light Mint Surface
+  static AppThemePreset activeTheme = AppThemePresets.forest;
 
-  // Amber / Warm Ochre Orange (matching the reference weekly schedule view)
-  static const Color accent = Color(0xFFD97706);         // Amber / Ochre
-  static const Color accentOrange = Color(0xFFE65100);   // Warm Burnt Orange
-  static const Color accentLight = Color(0xFFFEF3C7);    // Light Ochre
+  // Dynamic Theme Palette
+  static Color get primary => activeTheme.primary;
+  static Color get primaryLight => activeTheme.primaryLight;
+  static Color get primaryDark => activeTheme.primaryDark;
+  static Color get forestEmerald => activeTheme.secondaryAccent;
+  static Color get forestMint => activeTheme.softTint;
+
+  // Accent Colors
+  static Color get accent => activeTheme.accent;
+  static Color get accentOrange => activeTheme.accentDark;
+  static Color get accentLight => activeTheme.accentLight;
 
   // Silver & Metallic Platinum
-  static const Color background = Color(0xFFF1F5F9);     // Modern Silver-Grey Background
+  static Color get background => activeTheme.background;
   static const Color surface = Color(0xFFFFFFFF);        // Clean Pure White Card
   static const Color surfaceSilver = Color(0xFFF8FAFC);  // Soft Metallic Silver Tint
   static const Color silverBorder = Color(0xFFCBD5E1);   // Polished Silver Border

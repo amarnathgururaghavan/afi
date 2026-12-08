@@ -156,7 +156,7 @@ class _LoginScreenState extends State<LoginScreen>
     return Container(
       width: double.infinity,
       height: size.height * 0.35,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -166,7 +166,7 @@ class _LoginScreenState extends State<LoginScreen>
             AppColors.primaryLight,
           ],
         ),
-        borderRadius: BorderRadius.only(
+        borderRadius: const BorderRadius.only(
           bottomLeft: Radius.circular(AppRadius.xl),
           bottomRight: Radius.circular(AppRadius.xl),
         ),

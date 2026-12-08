@@ -133,11 +133,11 @@ class _CashCheckingDashboardState extends State<_CashCheckingDashboard> {
                           borderRadius: BorderRadius.circular(8),
                           border: Border.all(color: AppColors.silverLight),
                         ),
-                        child: const Row(
+                        child: Row(
                           children: [
                             Icon(Icons.history_rounded,
                                 size: 18, color: AppColors.primary),
-                            SizedBox(width: 8),
+                            const SizedBox(width: 8),
                             Text(
                               'Verification History (View Only)',
                               style: TextStyle(
@@ -319,7 +319,7 @@ class _CashVerificationFormState extends State<_CashVerificationForm> {
                                 _entryDateFormat.format(zonal.cashEntryDate),
                                 style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                               ),
-                              const Icon(Icons.calendar_month, size: 16, color: AppColors.primary),
+                              Icon(Icons.calendar_month, size: 16, color: AppColors.primary),
                             ],
                           ),
                         ),
@@ -406,7 +406,7 @@ class _CashVerificationFormState extends State<_CashVerificationForm> {
                   children: [
                     Text(
                       'NOZZLE $activeNozzle SHIFT READINGS',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
                         color: AppColors.primaryDark,
@@ -477,13 +477,13 @@ class _CashVerificationFormState extends State<_CashVerificationForm> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
+                      Text(
                         'Total Fuel Sale (Closing - Opening):',
                         style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primaryDark),
                       ),
                       Text(
                         '₹${activeForm.saleAmount.toStringAsFixed(2)}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w800,
                           color: AppColors.primary,
@@ -568,7 +568,7 @@ class _CashVerificationFormState extends State<_CashVerificationForm> {
                     ),
                     Text(
                       'Cash Total: ₹${activeForm.cashTotal.toStringAsFixed(2)}',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.primary),
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.primary),
                     ),
                   ],
                 ),
@@ -583,7 +583,7 @@ class _CashVerificationFormState extends State<_CashVerificationForm> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
+              gradient: LinearGradient(
                 colors: [AppColors.primaryDark, AppColors.primary],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
@@ -600,7 +600,7 @@ class _CashVerificationFormState extends State<_CashVerificationForm> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(
+                Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(

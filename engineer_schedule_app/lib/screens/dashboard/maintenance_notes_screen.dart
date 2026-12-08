@@ -157,7 +157,7 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
                                 isEditing
                                     ? 'Edit Maintenance Note'
                                     : 'Add Maintenance Note',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 18,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.primary,
@@ -593,7 +593,7 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
           // Row: Title & Badge (top Add Note removed; only bottom button active per requirement)
           Row(
             children: [
-              const Text(
+              Text(
                 'Maintenance Notes',
                 style: TextStyle(
                   fontSize: 18,
@@ -676,7 +676,7 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(
+                  borderSide: BorderSide(
                     color: AppColors.primary,
                     width: 1.5,
                   ),
@@ -815,12 +815,12 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<String>(
                     value: provider.filterSite,
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.arrow_drop_down,
                       size: 18,
                       color: AppColors.primary,
                     ),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
                       color: AppColors.primary,
@@ -970,7 +970,7 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
                       color: AppColors.forestMint,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Icon(
+                    child: Icon(
                       Icons.location_on_rounded,
                       color: AppColors.primary,
                       size: 18,
@@ -1141,7 +1141,7 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
                   children: [
                     if (canEdit)
                       IconButton(
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.edit_outlined,
                           size: 18,
                           color: AppColors.primary,
@@ -1231,7 +1231,7 @@ class _MaintenanceNotesScreenState extends State<MaintenanceNotesScreen> {
                 color: AppColors.forestMint,
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.assignment_turned_in_outlined,
                 size: 36,
                 color: AppColors.primary,

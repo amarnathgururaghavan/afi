@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:screenshot/screenshot.dart';
 
+import 'package:engineer_schedule_app/models/app_theme_model.dart';
 import 'package:engineer_schedule_app/models/user_permissions_model.dart';
 import 'package:engineer_schedule_app/providers/auth_provider.dart';
 import 'package:engineer_schedule_app/providers/division_provider.dart';
@@ -12,10 +13,12 @@ import 'package:engineer_schedule_app/providers/keep_notes_provider.dart';
 import 'package:engineer_schedule_app/providers/maintenance_notes_provider.dart';
 import 'package:engineer_schedule_app/providers/managed_sites_provider.dart';
 import 'package:engineer_schedule_app/providers/schedule_provider.dart';
+import 'package:engineer_schedule_app/providers/theme_provider.dart';
 import 'package:engineer_schedule_app/providers/zonal_provider.dart';
 import 'package:engineer_schedule_app/screens/dashboard/add_schedule_screen.dart';
 import 'package:engineer_schedule_app/screens/dashboard/keep_notes_screen.dart';
 import 'package:engineer_schedule_app/screens/dashboard/maintenance_notes_screen.dart';
+import 'package:engineer_schedule_app/screens/dashboard/settings_screen.dart';
 import 'package:engineer_schedule_app/utils/constants.dart';
 import 'package:engineer_schedule_app/utils/file_saver.dart';
 import 'package:engineer_schedule_app/widgets/admin_menu_view.dart';
@@ -32,7 +35,8 @@ import 'package:engineer_schedule_app/widgets/weekly_view.dart';
 /// - My Zonal (Maintenance Complaints, Cash Checking)
 /// - My Division (Maintenance Complaints)
 /// - Admin Menu (Users, Unified Sites)
-enum MainMenu { notes, schedule, myZonal, myDivision, admin }
+/// - Settings (Theme & Default Opening Tab)
+enum MainMenu { notes, schedule, myZonal, myDivision, admin, settings }
 
 /// Sub-tabs for Menu: Schedule.
 enum ScheduleSubTab { weekly, monthly, all }
@@ -54,6 +58,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   int _zonalSubTab = 0;
   int _adminSubTab = 0;
   bool _isSharing = false;
+  bool _hasAppliedDefaultTab = false;
+  bool _hasUserNavigated = false;
   final ScreenshotController _screenshotController = ScreenshotController();
 
   KeepNotesProvider? _readKeepNotesSafe() {
@@ -64,10 +70,68 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  ThemeProvider? _readThemeSafe({bool listen = false}) {
+    try {
+      return Provider.of<ThemeProvider>(context, listen: listen);
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  void _applyDefaultOpeningTab(
+    DefaultOpeningTabOption option,
+    AuthProvider auth,
+  ) {
+    if (!auth.canView(option.requiredPermissionTab)) return;
+    switch (option) {
+      case DefaultOpeningTabOption.notesMaintenance:
+        _mainMenu = MainMenu.notes;
+        _notesSubTab = 0;
+        break;
+      case DefaultOpeningTabOption.notesKeep:
+        _mainMenu = MainMenu.notes;
+        _notesSubTab = 1;
+        break;
+      case DefaultOpeningTabOption.scheduleWeekly:
+        _mainMenu = MainMenu.schedule;
+        _scheduleSubTab = ScheduleSubTab.weekly;
+        break;
+      case DefaultOpeningTabOption.scheduleMonthly:
+        _mainMenu = MainMenu.schedule;
+        _scheduleSubTab = ScheduleSubTab.monthly;
+        break;
+      case DefaultOpeningTabOption.scheduleAll:
+        _mainMenu = MainMenu.schedule;
+        _scheduleSubTab = ScheduleSubTab.all;
+        break;
+      case DefaultOpeningTabOption.zonalComplaints:
+        _mainMenu = MainMenu.myZonal;
+        _zonalSubTab = 0;
+        break;
+      case DefaultOpeningTabOption.zonalCash:
+        _mainMenu = MainMenu.myZonal;
+        _zonalSubTab = 1;
+        break;
+      case DefaultOpeningTabOption.divisionComplaints:
+        _mainMenu = MainMenu.myDivision;
+        break;
+      case DefaultOpeningTabOption.adminUsers:
+        _mainMenu = MainMenu.admin;
+        _adminSubTab = 0;
+        break;
+      case DefaultOpeningTabOption.adminSites:
+        _mainMenu = MainMenu.admin;
+        _adminSubTab = 1;
+        break;
+    }
+  }
+
   ({MainMenu menu, int notesSub, int zonalSub, int adminSub})
       _resolvePermittedSelection(AuthProvider auth) {
     bool isCurrentValid() {
       switch (_mainMenu) {
+        case MainMenu.settings:
+          return true;
         case MainMenu.notes:
           if (_notesSubTab == 0) {
             return auth.canView(AppTab.maintenanceNotes);
@@ -194,16 +258,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   void initState() {
     super.initState();
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final themeProvider = _readThemeSafe(listen: false);
+    if (themeProvider != null && authProvider.profile != null) {
+      _applyDefaultOpeningTab(themeProvider.defaultOpeningTab, authProvider);
+      _hasAppliedDefaultTab = true;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _initializeData());
   }
 
-  /// Ensures user profile is hydrated, then loads permitted initial data in parallel.
+  /// Ensures user profile & preferences are hydrated, then loads initial data.
   Future<void> _initializeData() async {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final themeProvider = _readThemeSafe(listen: false);
     if (authProvider.profile == null) {
       await authProvider.loadProfile();
     }
     if (!mounted) return;
+
+    if (themeProvider != null) {
+      await themeProvider.syncFromProfile(authProvider.profile);
+      if (!mounted) return;
+      if (!_hasUserNavigated) {
+        setState(() {
+          _applyDefaultOpeningTab(themeProvider.defaultOpeningTab, authProvider);
+          _hasAppliedDefaultTab = true;
+        });
+      }
+    }
 
     final futures = <Future<void>>[];
 
@@ -344,7 +426,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final hasAnyTab = _hasAnyPermittedTab(auth);
+    final themeProvider = _readThemeSafe(listen: true);
+    if (!_hasAppliedDefaultTab &&
+        !_hasUserNavigated &&
+        themeProvider != null &&
+        auth.profile != null) {
+      _applyDefaultOpeningTab(themeProvider.defaultOpeningTab, auth);
+      _hasAppliedDefaultTab = true;
+    }
+    final hasAnyTab = _hasAnyPermittedTab(auth) || _mainMenu == MainMenu.settings;
     final resolved = _resolvePermittedSelection(auth);
     _mainMenu = resolved.menu;
     _notesSubTab = resolved.notesSub;
@@ -487,6 +577,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     if (!sched.isLoading) _loadSchedules();
                   }
                   break;
+                case MainMenu.settings:
+                  final authProv = context.read<AuthProvider>();
+                  authProv.loadProfile().then((_) {
+                    if (!mounted) return;
+                    _readThemeSafe()?.syncFromProfile(authProv.profile);
+                  });
+                  break;
               }
             },
           ),
@@ -562,6 +659,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return 'Refresh Admin Data';
       case MainMenu.schedule:
         return 'Refresh Schedules';
+      case MainMenu.settings:
+        return 'Refresh Preferences';
     }
   }
 
@@ -597,6 +696,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           default:
             return 'Admin Menu • Overview';
         }
+      case MainMenu.settings:
+        return 'Settings • Theme & Startup';
     }
   }
 
@@ -700,6 +801,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
           'Access Restricted',
           'You do not have view permission for this Admin section.',
         );
+
+      case MainMenu.settings:
+        return const SettingsScreen();
     }
   }
 
@@ -782,7 +886,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               left: 20,
               right: 20,
             ),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
@@ -825,7 +929,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             backgroundColor: AppColors.forestMint,
                             child: Text(
                               initial,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 22,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.primary,
@@ -899,6 +1003,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           onTap: () {
                             Navigator.of(context).pop();
                             setState(() {
+                              _hasUserNavigated = true;
                               _mainMenu = MainMenu.notes;
                               _notesSubTab = 0;
                             });
@@ -913,6 +1018,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           onTap: () {
                             Navigator.of(context).pop();
                             setState(() {
+                              _hasUserNavigated = true;
                               _mainMenu = MainMenu.notes;
                               _notesSubTab = 1;
                             });
@@ -957,6 +1063,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         onTap: () {
                           Navigator.of(context).pop();
                           setState(() {
+                            _hasUserNavigated = true;
                             _mainMenu = MainMenu.schedule;
                             _scheduleSubTab = ScheduleSubTab.weekly;
                           });
@@ -970,6 +1077,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         onTap: () {
                           Navigator.of(context).pop();
                           setState(() {
+                            _hasUserNavigated = true;
                             _mainMenu = MainMenu.schedule;
                             _scheduleSubTab = ScheduleSubTab.monthly;
                           });
@@ -983,6 +1091,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         onTap: () {
                           Navigator.of(context).pop();
                           setState(() {
+                            _hasUserNavigated = true;
                             _mainMenu = MainMenu.schedule;
                             _scheduleSubTab = ScheduleSubTab.all;
                           });
@@ -1025,6 +1134,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           onTap: () {
                             Navigator.of(context).pop();
                             setState(() {
+                              _hasUserNavigated = true;
                               _mainMenu = MainMenu.myZonal;
                               _zonalSubTab = 0;
                             });
@@ -1039,6 +1149,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           onTap: () {
                             Navigator.of(context).pop();
                             setState(() {
+                              _hasUserNavigated = true;
                               _mainMenu = MainMenu.myZonal;
                               _zonalSubTab = 1;
                             });
@@ -1079,6 +1190,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         onTap: () {
                           Navigator.of(context).pop();
                           setState(() {
+                            _hasUserNavigated = true;
                             _mainMenu = MainMenu.myDivision;
                           });
                         },
@@ -1120,6 +1232,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           onTap: () {
                             Navigator.of(context).pop();
                             setState(() {
+                              _hasUserNavigated = true;
                               _mainMenu = MainMenu.admin;
                               _adminSubTab = 0;
                             });
@@ -1134,6 +1247,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           onTap: () {
                             Navigator.of(context).pop();
                             setState(() {
+                              _hasUserNavigated = true;
                               _mainMenu = MainMenu.admin;
                               _adminSubTab = 1;
                             });
@@ -1142,6 +1256,44 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ],
                   ),
                 ],
+
+                // ── 6. SETTINGS (COLLAPSED VIEW: THEME & DEFAULT OPENING TAB) ─
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  child: Divider(color: AppColors.silverLight),
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(left: 14, bottom: 4),
+                  child: Text(
+                    'SETTINGS',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.silverDark,
+                      letterSpacing: 1.0,
+                    ),
+                  ),
+                ),
+                _buildDrawerExpansionTile(
+                  icon: Icons.tune_rounded,
+                  title: 'Settings',
+                  subtitle: 'Theme & Default Opening Tab',
+                  isAnyChildSelected: _mainMenu == MainMenu.settings,
+                  children: [
+                    _buildDrawerSubItem(
+                      icon: Icons.palette_outlined,
+                      title: 'Theme & Default Tab',
+                      isSelected: _mainMenu == MainMenu.settings,
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        setState(() {
+                          _hasUserNavigated = true;
+                          _mainMenu = MainMenu.settings;
+                        });
+                      },
+                    ),
+                  ],
+                ),
               ],
             ),
           ),

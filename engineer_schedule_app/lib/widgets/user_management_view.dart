@@ -196,14 +196,14 @@ class _UserManagementViewState extends State<UserManagementView> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Row(
+                          Row(
                             children: [
                               Icon(
                                 Icons.person_add_alt_1_rounded,
                                 color: AppColors.primary,
                                 size: 24,
                               ),
-                              SizedBox(width: 10),
+                              const SizedBox(width: 10),
                               Text(
                                 'Add New User',
                                 style: TextStyle(
@@ -303,7 +303,7 @@ class _UserManagementViewState extends State<UserManagementView> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
+                          Text(
                             'Tab Access & Permissions',
                             style: TextStyle(
                               fontSize: 13.5,
@@ -506,7 +506,7 @@ class _UserManagementViewState extends State<UserManagementView> {
                                                 children: [
                                                   Text(
                                                     'Email: $createdEmail',
-                                                    style: const TextStyle(
+                                                    style: TextStyle(
                                                       fontWeight:
                                                           FontWeight.w700,
                                                       fontSize: 13,
@@ -516,7 +516,7 @@ class _UserManagementViewState extends State<UserManagementView> {
                                                   const SizedBox(height: 4),
                                                   Text(
                                                     'Password: $createdPassword',
-                                                    style: const TextStyle(
+                                                    style: TextStyle(
                                                       fontWeight:
                                                           FontWeight.w700,
                                                       fontSize: 13,
@@ -705,7 +705,7 @@ class _UserManagementViewState extends State<UserManagementView> {
               ),
               title: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.lock_reset_rounded,
                     color: AppColors.primary,
                     size: 24,
@@ -879,7 +879,7 @@ class _UserManagementViewState extends State<UserManagementView> {
                   children: [
                     Row(
                       children: [
-                        const Text(
+                        Text(
                           'User Management',
                           style: TextStyle(
                             fontSize: 18,
@@ -900,7 +900,7 @@ class _UserManagementViewState extends State<UserManagementView> {
                           ),
                           child: Text(
                             '${filteredUsers.length} ${_users.length == 1 ? 'user' : 'users'}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: AppColors.primary,
@@ -978,7 +978,7 @@ class _UserManagementViewState extends State<UserManagementView> {
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8),
-                        borderSide: const BorderSide(
+                        borderSide: BorderSide(
                           color: AppColors.primary,
                           width: 1.5,
                         ),
@@ -1098,7 +1098,7 @@ class _UserManagementViewState extends State<UserManagementView> {
                   backgroundColor: AppColors.forestMint,
                   child: Text(
                     initial,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
                       color: AppColors.primary,
@@ -1150,7 +1150,7 @@ class _UserManagementViewState extends State<UserManagementView> {
                             ),
                             child: Text(
                               '${perms.activeTabCount}/${AppTab.values.length} Tabs',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.primary,
@@ -1173,7 +1173,7 @@ class _UserManagementViewState extends State<UserManagementView> {
                   ),
                 if (canEditUsers)
                   IconButton(
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.lock_reset_rounded,
                       color: AppColors.primary,
                       size: 20,
@@ -1234,7 +1234,7 @@ class _UserManagementViewState extends State<UserManagementView> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
+                      Text(
                         'Tab Permissions',
                         style: TextStyle(
                           fontSize: 12,
@@ -1322,7 +1322,7 @@ class _PresetMiniChip extends StatelessWidget {
         ),
         child: Text(
           label,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 10.5,
             fontWeight: FontWeight.w700,
             color: AppColors.primary,

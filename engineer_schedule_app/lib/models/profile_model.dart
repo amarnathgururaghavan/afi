@@ -6,6 +6,8 @@ class ProfileModel {
   final String fullName;
   final String role;
   final UserPermissions? permissions;
+  final String? preferredTheme;
+  final String? defaultOpeningTab;
   final DateTime? createdAt;
 
   const ProfileModel({
@@ -14,6 +16,8 @@ class ProfileModel {
     required this.fullName,
     required this.role,
     this.permissions,
+    this.preferredTheme,
+    this.defaultOpeningTab,
     this.createdAt,
   });
 
@@ -40,6 +44,8 @@ class ProfileModel {
       permissions: rawPerms is Map && rawPerms.isNotEmpty
           ? UserPermissions.fromJson(rawPerms, fallbackRole: role)
           : null,
+      preferredTheme: json['preferred_theme']?.toString(),
+      defaultOpeningTab: json['default_opening_tab']?.toString(),
       createdAt: json['created_at'] != null
           ? DateTime.parse(json['created_at'] as String)
           : null,
@@ -54,6 +60,8 @@ class ProfileModel {
       'full_name': fullName,
       'role': role,
       if (permissions != null) 'permissions': permissions!.toJson(),
+      if (preferredTheme != null) 'preferred_theme': preferredTheme,
+      if (defaultOpeningTab != null) 'default_opening_tab': defaultOpeningTab,
       if (createdAt != null) 'created_at': createdAt!.toIso8601String(),
     };
   }
@@ -65,6 +73,8 @@ class ProfileModel {
     String? fullName,
     String? role,
     UserPermissions? permissions,
+    String? preferredTheme,
+    String? defaultOpeningTab,
     DateTime? createdAt,
   }) {
     return ProfileModel(
@@ -73,6 +83,8 @@ class ProfileModel {
       fullName: fullName ?? this.fullName,
       role: role ?? this.role,
       permissions: permissions ?? this.permissions,
+      preferredTheme: preferredTheme ?? this.preferredTheme,
+      defaultOpeningTab: defaultOpeningTab ?? this.defaultOpeningTab,
       createdAt: createdAt ?? this.createdAt,
     );
   }
@@ -86,17 +98,29 @@ class ProfileModel {
         other.fullName == fullName &&
         other.role == role &&
         other.permissions == permissions &&
+        other.preferredTheme == preferredTheme &&
+        other.defaultOpeningTab == defaultOpeningTab &&
         other.createdAt == createdAt;
   }
 
   @override
   int get hashCode {
-    return Object.hash(id, email, fullName, role, permissions, createdAt);
+    return Object.hash(
+      id,
+      email,
+      fullName,
+      role,
+      permissions,
+      preferredTheme,
+      defaultOpeningTab,
+      createdAt,
+    );
   }
 
   @override
   String toString() {
     return 'ProfileModel(id: $id, email: $email, fullName: $fullName, '
-        'role: $role, createdAt: $createdAt)';
+        'role: $role, preferredTheme: $preferredTheme, '
+        'defaultOpeningTab: $defaultOpeningTab, createdAt: $createdAt)';
   }
 }

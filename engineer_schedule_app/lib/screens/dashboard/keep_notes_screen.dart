@@ -125,7 +125,7 @@ class _KeepNotesScreenState extends State<KeepNotesScreen> {
                           Expanded(
                             child: Text(
                               isEditing ? 'Edit Keep Note' : 'New Keep Note',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.primary,
@@ -234,7 +234,7 @@ class _KeepNotesScreenState extends State<KeepNotesScreen> {
                                   ),
                                 ),
                                 child: isSelected
-                                    ? const Icon(
+                                    ? Icon(
                                         Icons.check_rounded,
                                         size: 16,
                                         color: AppColors.primary,
@@ -564,7 +564,7 @@ class _KeepNotesScreenState extends State<KeepNotesScreen> {
         children: [
           Row(
             children: [
-              const Text(
+              Text(
                 'Keep Notes',
                 style: TextStyle(
                   fontSize: 18,
@@ -582,7 +582,7 @@ class _KeepNotesScreenState extends State<KeepNotesScreen> {
                 ),
                 child: Text(
                   '${provider.pinnedTotalCount} Pinned • ${provider.totalCount} Total',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w800,
                     color: AppColors.primary,
@@ -733,7 +733,7 @@ class _KeepNotesScreenState extends State<KeepNotesScreen> {
                       ),
                     ),
                     child: isSelected
-                        ? const Icon(
+                        ? Icon(
                             Icons.check,
                             size: 13,
                             color: AppColors.primary,
@@ -877,7 +877,7 @@ class _KeepNotesScreenState extends State<KeepNotesScreen> {
                       ),
                     )
                   else if (note.isPinned)
-                    const Icon(
+                    Icon(
                       Icons.push_pin_rounded,
                       size: 16,
                       color: AppColors.primary,
@@ -956,7 +956,7 @@ class _KeepNotesScreenState extends State<KeepNotesScreen> {
                   if (canEdit) ...[
                     const SizedBox(width: 6),
                     IconButton(
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.edit_outlined,
                         size: 17,
                         color: AppColors.primary,
@@ -1010,7 +1010,7 @@ class _KeepNotesScreenState extends State<KeepNotesScreen> {
                 color: AppColors.forestMint,
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.sticky_note_2_outlined,
                 size: 36,
                 color: AppColors.primary,

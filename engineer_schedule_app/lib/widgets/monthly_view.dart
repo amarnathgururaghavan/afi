@@ -147,11 +147,11 @@ class _MonthlyViewState extends State<MonthlyView> {
                   fontWeight: FontWeight.w700,
                   color: AppColors.primary,
                 ),
-                leftChevronIcon: const Icon(
+                leftChevronIcon: Icon(
                   Icons.chevron_left_rounded,
                   color: AppColors.primary,
                 ),
-                rightChevronIcon: const Icon(
+                rightChevronIcon: Icon(
                   Icons.chevron_right_rounded,
                   color: AppColors.primary,
                 ),
@@ -166,17 +166,17 @@ class _MonthlyViewState extends State<MonthlyView> {
                   color: AppColors.primary,
                 ),
               ),
-              calendarStyle: const CalendarStyle(
+              calendarStyle: CalendarStyle(
                 outsideDaysVisible: false,
-                todayDecoration: const BoxDecoration(
+                todayDecoration: BoxDecoration(
                   color: AppColors.forestMint,
                   shape: BoxShape.circle,
                 ),
-                todayTextStyle: const TextStyle(
+                todayTextStyle: TextStyle(
                   color: AppColors.primaryDark,
                   fontWeight: FontWeight.w700,
                 ),
-                selectedDecoration: const BoxDecoration(
+                selectedDecoration: BoxDecoration(
                   color: AppColors.primary,
                   shape: BoxShape.circle,
                 ),
@@ -184,7 +184,7 @@ class _MonthlyViewState extends State<MonthlyView> {
                   color: Colors.white,
                   fontWeight: FontWeight.w700,
                 ),
-                markerDecoration: const BoxDecoration(
+                markerDecoration: BoxDecoration(
                   color: AppColors.accentOrange,
                   shape: BoxShape.circle,
                 ),
@@ -226,7 +226,7 @@ class _MonthlyViewState extends State<MonthlyView> {
                 ),
                 child: Text(
                   '${selectedSchedules.length} ${selectedSchedules.length == 1 ? 'schedule' : 'schedules'}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: AppColors.primary,

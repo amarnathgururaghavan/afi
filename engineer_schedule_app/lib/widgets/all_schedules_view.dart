@@ -226,7 +226,7 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                     children: [
                       Text(
                         isAdmin ? 'All Schedules' : 'My Schedules',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
                           color: AppColors.primary,
@@ -245,7 +245,7 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                         ),
                         child: Text(
                           '${filtered.length}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
                             color: AppColors.primary,
@@ -327,7 +327,7 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                           ),
                           focusedBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(8),
-                            borderSide: const BorderSide(
+                            borderSide: BorderSide(
                               color: AppColors.primary,
                               width: 1.5,
                             ),
@@ -377,12 +377,12 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                               ),
                             ],
                           ),
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.arrow_drop_down,
                             color: AppColors.primary,
                           ),
                           items: [
-                            const DropdownMenuItem<String?>(
+                            DropdownMenuItem<String?>(
                               value: null,
                               child: Text(
                                 'All Sites',
@@ -599,7 +599,7 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                                   : 650,
                             ),
                             child: DataTable(
-                              headingRowColor: const WidgetStatePropertyAll(
+                              headingRowColor: WidgetStatePropertyAll(
                                 AppColors.forestMint,
                               ),
                               headingRowHeight: 46,
@@ -609,7 +609,7 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                               columnSpacing: 20,
                               columns: [
                                 // Column 1: NAME
-                                const DataColumn(
+                                DataColumn(
                                   label: Row(
                                     children: [
                                       Icon(
@@ -617,7 +617,7 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                                         size: 18,
                                         color: AppColors.primary,
                                       ),
-                                      SizedBox(width: 8),
+                                      const SizedBox(width: 8),
                                       Text(
                                         'Name',
                                         style: TextStyle(
@@ -630,7 +630,7 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                                 ),
 
                                 // Column 2: DATE
-                                const DataColumn(
+                                DataColumn(
                                   label: Row(
                                     children: [
                                       Icon(
@@ -638,7 +638,7 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                                         size: 18,
                                         color: AppColors.primary,
                                       ),
-                                      SizedBox(width: 8),
+                                      const SizedBox(width: 8),
                                       Text(
                                         'Date',
                                         style: TextStyle(
@@ -651,7 +651,7 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                                 ),
 
                                 // Column 3: SITE
-                                const DataColumn(
+                                DataColumn(
                                   label: Row(
                                     children: [
                                       Icon(
@@ -659,7 +659,7 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                                         size: 18,
                                         color: AppColors.primary,
                                       ),
-                                      SizedBox(width: 8),
+                                      const SizedBox(width: 8),
                                       Text(
                                         'Site',
                                         style: TextStyle(
@@ -672,7 +672,7 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                                 ),
 
                                 // Column 4: ACTIONS (Admin & Engineers for their own schedules)
-                                const DataColumn(
+                                DataColumn(
                                   label: Row(
                                     children: [
                                       Icon(
@@ -680,7 +680,7 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                                         size: 18,
                                         color: AppColors.primary,
                                       ),
-                                      SizedBox(width: 8),
+                                      const SizedBox(width: 8),
                                       Text(
                                         'Actions',
                                         style: TextStyle(
@@ -802,7 +802,7 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                   backgroundColor: AppColors.forestMint,
                   child: Text(
                     initials,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
                       color: AppColors.primary,
@@ -891,7 +891,7 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
                     children: [
                       if (canEditRow)
                         IconButton(
-                          icon: const Icon(
+                          icon: Icon(
                             Icons.edit_outlined,
                             size: 18,
                             color: AppColors.primary,
@@ -935,11 +935,11 @@ class _AllSchedulesViewState extends State<AllSchedulesView> {
           children: [
             Container(
               padding: const EdgeInsets.all(20),
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: AppColors.forestMint,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.calendar_today_outlined,
                 size: 44,
                 color: AppColors.primary,

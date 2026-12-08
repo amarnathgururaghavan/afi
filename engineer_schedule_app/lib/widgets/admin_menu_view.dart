@@ -178,7 +178,7 @@ class _UnifiedSitesViewState extends State<_UnifiedSitesView> {
                   const SizedBox(width: 8),
                   Text(
                     isEditing ? 'Edit Site' : 'Add Site',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w700,
                       color: AppColors.primary,
@@ -540,7 +540,7 @@ class _UnifiedSitesViewState extends State<_UnifiedSitesView> {
                   children: [
                     Row(
                       children: [
-                        const Text(
+                        Text(
                           'Sites',
                           style: TextStyle(
                             fontSize: 18,
@@ -561,7 +561,7 @@ class _UnifiedSitesViewState extends State<_UnifiedSitesView> {
                           ),
                           child: Text(
                             '${filtered.length} ${total == 1 ? 'site' : 'sites'}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: AppColors.primary,
@@ -762,7 +762,7 @@ class _UnifiedSitesViewState extends State<_UnifiedSitesView> {
                 ),
               if (canEditSites)
                 IconButton(
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.edit_outlined,
                     color: AppColors.primary,
                     size: 19,

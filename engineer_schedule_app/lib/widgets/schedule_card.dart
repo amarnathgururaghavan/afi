@@ -244,10 +244,10 @@ class ScheduleCard extends StatelessWidget {
         textColor: AppColors.success,
       );
     } else if (target.isAfter(today)) {
-      return const _ScheduleStatus(
+      return _ScheduleStatus(
         label: 'Upcoming',
         accentColor: AppColors.primary,
-        backgroundColor: Color(0xFFE3F2FD),
+        backgroundColor: const Color(0xFFE3F2FD),
         textColor: AppColors.primaryDark,
       );
     } else {

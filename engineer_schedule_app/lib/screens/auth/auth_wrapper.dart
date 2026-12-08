@@ -100,7 +100,7 @@ class _AuthWrapperState extends State<AuthWrapper> {
     if (_isCheckingAuth) {
       return Scaffold(
         body: Container(
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,

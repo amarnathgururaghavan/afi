@@ -78,7 +78,7 @@ class _MaintenanceComplaintsDashboardState
                       ),
                       Text(
                         'Total Complaints: ${filtered.length}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: AppColors.primary,
@@ -102,7 +102,7 @@ class _MaintenanceComplaintsDashboardState
                           ),
                           child: Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.info_outline_rounded,
                                 color: AppColors.primary,
                                 size: 22,
@@ -500,7 +500,7 @@ class _MaintenanceComplaintsDashboardState
             const SizedBox(height: 6),
             Text(
               siteName,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
                 color: AppColors.primaryDark,
@@ -708,12 +708,12 @@ class _MaintenanceComplaintsDashboardState
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(color: AppColors.silverLight),
                         ),
-                        child: const Row(
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(Icons.edit_outlined,
                                 size: 14, color: AppColors.primary),
-                            SizedBox(width: 5),
+                            const SizedBox(width: 5),
                             Text(
                               'Edit',
                               style: TextStyle(
@@ -883,7 +883,7 @@ class _MaintenanceComplaintsDashboardState
         builder: (ctx, setDialogState) => AlertDialog(
           title: Row(
             children: [
-              const Icon(Icons.edit_note_rounded,
+              Icon(Icons.edit_note_rounded,
                   color: AppColors.primary, size: 24),
               const SizedBox(width: 8),
               Expanded(
