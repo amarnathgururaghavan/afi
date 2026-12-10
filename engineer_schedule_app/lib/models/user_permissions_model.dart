@@ -194,6 +194,15 @@ class UserPermissions {
     AppTab.adminUsers,
   ];
 
+  static bool canManageZonalSites(bool Function(AppTab) canView) =>
+      canView(AppTab.zonalComplaints) || canView(AppTab.zonalCash);
+
+  static bool canManageDivisionSites(bool Function(AppTab) canView) =>
+      canView(AppTab.divisionComplaints);
+
+  static bool canAccessSettingsSites(bool Function(AppTab) canView) =>
+      canManageZonalSites(canView) || canManageDivisionSites(canView);
+
   final Map<AppTab, TabPermission> _permissions;
 
   const UserPermissions(Map<AppTab, TabPermission> permissions)

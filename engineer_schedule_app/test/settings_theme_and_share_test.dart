@@ -578,6 +578,8 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Settings'));
         await tester.pumpAndSettle();
+        // Restricted user has neither Zonal nor Division access, so Sites is hidden
+        expect(find.text('Sites'), findsNothing);
         await tester.ensureVisible(find.text('Theme & Default Tab'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Theme & Default Tab'));
@@ -594,7 +596,7 @@ void main() {
 
         expect(find.text('Notes • Maintenance Notes'), findsOneWidget);
         expect(find.text('Notes • Keep Notes'), findsOneWidget);
-        expect(find.text('Settings • Sites'), findsOneWidget);
+        expect(find.text('Settings • Sites'), findsNothing);
         expect(find.text('Schedule • Weekly View'), findsNothing);
         expect(find.text('My Division • Complaints'), findsNothing);
         expect(find.text('Admin Menu • Users'), findsNothing);

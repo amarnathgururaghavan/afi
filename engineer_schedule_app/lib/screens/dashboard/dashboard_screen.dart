@@ -152,12 +152,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  ({MainMenu menu, int notesSub, int zonalSub, int adminSub})
+  ({MainMenu menu, int notesSub, int zonalSub, int adminSub, int settingsSub})
       _resolvePermittedSelection(AuthProvider auth) {
+    final canSites = UserPermissions.canAccessSettingsSites(auth.canView);
     bool isCurrentValid() {
       switch (_mainMenu) {
         case MainMenu.settings:
-          return true;
+          return _settingsSubTab == 0 || canSites;
         case MainMenu.notes:
           if (_notesSubTab == 0) {
             return auth.canView(AppTab.maintenanceNotes);
@@ -183,17 +184,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
         notesSub: _notesSubTab,
         zonalSub: _zonalSubTab,
         adminSub: _adminSubTab,
+        settingsSub: _settingsSubTab,
       );
     }
 
     // Fallback within the same group first
-    if (_mainMenu == MainMenu.notes) {
+    if (_mainMenu == MainMenu.settings) {
+      return (
+        menu: MainMenu.settings,
+        notesSub: _notesSubTab,
+        zonalSub: _zonalSubTab,
+        adminSub: _adminSubTab,
+        settingsSub: 0,
+      );
+    } else if (_mainMenu == MainMenu.notes) {
       if (auth.canView(AppTab.maintenanceNotes)) {
         return (
           menu: MainMenu.notes,
           notesSub: 0,
           zonalSub: _zonalSubTab,
           adminSub: _adminSubTab,
+          settingsSub: _settingsSubTab,
         );
       }
       if (auth.canView(AppTab.keepNotes)) {
@@ -202,6 +213,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           notesSub: 1,
           zonalSub: _zonalSubTab,
           adminSub: _adminSubTab,
+          settingsSub: _settingsSubTab,
         );
       }
     } else if (_mainMenu == MainMenu.myZonal) {
@@ -211,6 +223,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           notesSub: _notesSubTab,
           zonalSub: 0,
           adminSub: _adminSubTab,
+          settingsSub: _settingsSubTab,
         );
       }
       if (auth.canView(AppTab.zonalCash)) {
@@ -219,6 +232,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           notesSub: _notesSubTab,
           zonalSub: 1,
           adminSub: _adminSubTab,
+          settingsSub: _settingsSubTab,
         );
       }
     } else if (_mainMenu == MainMenu.admin) {
@@ -228,31 +242,74 @@ class _DashboardScreenState extends State<DashboardScreen> {
           notesSub: _notesSubTab,
           zonalSub: _zonalSubTab,
           adminSub: 0,
+          settingsSub: _settingsSubTab,
         );
       }
     }
 
     // Global fallback to the first permitted tab
     if (auth.canView(AppTab.maintenanceNotes)) {
-      return (menu: MainMenu.notes, notesSub: 0, zonalSub: 0, adminSub: 0);
+      return (
+        menu: MainMenu.notes,
+        notesSub: 0,
+        zonalSub: 0,
+        adminSub: 0,
+        settingsSub: _settingsSubTab,
+      );
     }
     if (auth.canView(AppTab.keepNotes)) {
-      return (menu: MainMenu.notes, notesSub: 1, zonalSub: 0, adminSub: 0);
+      return (
+        menu: MainMenu.notes,
+        notesSub: 1,
+        zonalSub: 0,
+        adminSub: 0,
+        settingsSub: _settingsSubTab,
+      );
     }
     if (auth.canView(AppTab.schedule)) {
-      return (menu: MainMenu.schedule, notesSub: 0, zonalSub: 0, adminSub: 0);
+      return (
+        menu: MainMenu.schedule,
+        notesSub: 0,
+        zonalSub: 0,
+        adminSub: 0,
+        settingsSub: _settingsSubTab,
+      );
     }
     if (auth.canView(AppTab.zonalComplaints)) {
-      return (menu: MainMenu.myZonal, notesSub: 0, zonalSub: 0, adminSub: 0);
+      return (
+        menu: MainMenu.myZonal,
+        notesSub: 0,
+        zonalSub: 0,
+        adminSub: 0,
+        settingsSub: _settingsSubTab,
+      );
     }
     if (auth.canView(AppTab.zonalCash)) {
-      return (menu: MainMenu.myZonal, notesSub: 0, zonalSub: 1, adminSub: 0);
+      return (
+        menu: MainMenu.myZonal,
+        notesSub: 0,
+        zonalSub: 1,
+        adminSub: 0,
+        settingsSub: _settingsSubTab,
+      );
     }
     if (auth.canView(AppTab.divisionComplaints)) {
-      return (menu: MainMenu.myDivision, notesSub: 0, zonalSub: 0, adminSub: 0);
+      return (
+        menu: MainMenu.myDivision,
+        notesSub: 0,
+        zonalSub: 0,
+        adminSub: 0,
+        settingsSub: _settingsSubTab,
+      );
     }
     if (auth.canView(AppTab.adminUsers)) {
-      return (menu: MainMenu.admin, notesSub: 0, zonalSub: 0, adminSub: 0);
+      return (
+        menu: MainMenu.admin,
+        notesSub: 0,
+        zonalSub: 0,
+        adminSub: 0,
+        settingsSub: _settingsSubTab,
+      );
     }
 
     return (
@@ -260,6 +317,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       notesSub: _notesSubTab,
       zonalSub: _zonalSubTab,
       adminSub: _adminSubTab,
+      settingsSub: _settingsSubTab == 1 && !canSites ? 0 : _settingsSubTab,
     );
   }
 
@@ -458,6 +516,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _notesSubTab = resolved.notesSub;
     _zonalSubTab = resolved.zonalSub;
     _adminSubTab = resolved.adminSub;
+    _settingsSubTab = resolved.settingsSub;
 
     final displayName = auth.profile?.fullName.isNotEmpty == true
         ? auth.profile!.fullName
@@ -592,12 +651,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     _readDivisionSafe()
                         ?.loadSites(userId: authProv.currentUserId)
                         .catchError((_) {});
-                    if (authProv.isAdmin) {
-                      context
-                          .read<ScheduleProvider>()
-                          .loadScheduleSites()
-                          .catchError((_) {});
-                    }
+                    context
+                        .read<ScheduleProvider>()
+                        .loadScheduleSites()
+                        .catchError((_) {});
                   } else {
                     authProv.loadProfile().then((_) {
                       if (!mounted) return;
@@ -813,9 +870,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
         );
 
       case MainMenu.settings:
-        return _settingsSubTab == 1
-            ? const SitesManagementView()
-            : const SettingsScreen();
+        if (_settingsSubTab == 1 &&
+            UserPermissions.canAccessSettingsSites(auth.canView)) {
+          return const SitesManagementView();
+        }
+        return const SettingsScreen();
     }
   }
 
@@ -883,6 +942,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     final showAdminUsers = auth.canView(AppTab.adminUsers);
     final showAdminGroup = showAdminUsers;
+    final showSettingsSites = UserPermissions.canAccessSettingsSites(auth.canView);
 
     return Drawer(
       backgroundColor: Colors.white,
@@ -1271,7 +1331,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 _buildDrawerExpansionTile(
                   icon: Icons.tune_rounded,
                   title: 'Settings',
-                  subtitle: 'Theme, Default Tab & Sites',
+                  subtitle: showSettingsSites
+                      ? 'Theme, Default Tab & Sites'
+                      : 'Theme & Default Opening Tab',
                   isAnyChildSelected: _mainMenu == MainMenu.settings,
                   children: [
                     _buildDrawerSubItem(
@@ -1288,20 +1350,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         });
                       },
                     ),
-                    _buildDrawerSubItem(
-                      icon: Icons.location_city_rounded,
-                      title: 'Sites',
-                      isSelected: _mainMenu == MainMenu.settings &&
-                          _settingsSubTab == 1,
-                      onTap: () {
-                        Navigator.of(context).pop();
-                        setState(() {
-                          _hasUserNavigated = true;
-                          _mainMenu = MainMenu.settings;
-                          _settingsSubTab = 1;
-                        });
-                      },
-                    ),
+                    if (showSettingsSites)
+                      _buildDrawerSubItem(
+                        icon: Icons.location_city_rounded,
+                        title: 'Sites',
+                        isSelected: _mainMenu == MainMenu.settings &&
+                            _settingsSubTab == 1,
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          setState(() {
+                            _hasUserNavigated = true;
+                            _mainMenu = MainMenu.settings;
+                            _settingsSubTab = 1;
+                          });
+                        },
+                      ),
                   ],
                 ),
               ],

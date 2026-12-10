@@ -75,11 +75,41 @@ class ManagedSite {
     );
   }
 
+  static const Map<String, String> _knownCodes = {
+    'OLD WASHERMANPET': 'OWP',
+    'THIRUVALLUR': 'TVR',
+    'VYASARPADI': 'VYS',
+    'AVADI': 'AVD',
+    'NEMAM': 'NEM',
+    'POTHERI': 'POT',
+    'EGMORE': 'EGM',
+    'SHOLINGANALLUR': 'SHL',
+    'WIMCO NAGAR': 'WIM',
+    'THIRUNINDRAVUR': 'TNV',
+    'THIRUNINRAVUR': 'TNV',
+    'MADURAVOYAL': 'MDV',
+    'WEST TAMBARAM': 'WTBM',
+    'KANCHEEPURAM': 'KPM',
+    'KANCHIPURAM': 'KPM',
+    'PUDUPET': 'PDP',
+    'SEMBIUM': 'SMB',
+    'VALASARAVAKKAM': 'VLS',
+    'TONDAIRPET': 'TPT',
+    'TONDIARPET': 'TPT',
+    'KARNATAKA': 'KA',
+    'ISUZU': 'ISU',
+    'HIGH TEMP': 'HTP',
+    'REDHILLS': 'RDH',
+    'KADABA KA': 'KDK',
+  };
+
   /// Generates a clean default site code suggestion from a human-readable site name.
   static String suggestCode(String rawName) {
-    final words = rawName
-        .trim()
-        .toUpperCase()
+    final normalized = rawName.trim().toUpperCase().replaceAll(RegExp(r'\s+'), ' ');
+    final known = _knownCodes[normalized];
+    if (known != null) return known;
+
+    final words = normalized
         .replaceAll(RegExp(r'[^A-Z0-9\s]'), '')
         .split(RegExp(r'\s+'))
         .where((w) => w.isNotEmpty)

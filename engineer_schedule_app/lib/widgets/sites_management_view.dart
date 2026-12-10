@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/managed_site_model.dart';
+import '../models/user_permissions_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/division_provider.dart';
 import '../providers/managed_sites_provider.dart';
@@ -22,6 +23,7 @@ class SitesManagementView extends StatefulWidget {
 }
 
 class _SitesManagementViewState extends State<SitesManagementView> {
+  static const String _customSiteChoice = '__CUSTOM__';
   final TextEditingController _searchController = TextEditingController();
 
   @override
@@ -36,7 +38,21 @@ class _SitesManagementViewState extends State<SitesManagementView> {
           .read<ManagedSitesProvider>()
           .loadSites(silent: provider.hasLoaded, userId: auth.currentUserId)
           .catchError((_) {});
+      context.read<ScheduleProvider>().loadScheduleSites().catchError((_) {});
     });
+  }
+
+  List<String> _selectableScheduleSites() {
+    final raw = context.read<ScheduleProvider>().scheduleSites;
+    final source = raw.isNotEmpty ? raw : kPredefinedSites;
+    final seen = <String>{};
+    final result = <String>[];
+    for (final item in source) {
+      final upper = item.trim().toUpperCase();
+      if (upper.isEmpty || upper == 'LEAVE') continue;
+      if (seen.add(upper)) result.add(upper);
+    }
+    return result;
   }
 
   @override
@@ -71,14 +87,18 @@ class _SitesManagementViewState extends State<SitesManagementView> {
     bool zonal = true,
     bool division = true,
   }) async {
-    final uid = userId ?? context.read<AuthProvider>().currentUserId;
+    final auth = context.read<AuthProvider>();
+    final uid = userId ?? auth.currentUserId;
+    final hasZonalAccess = UserPermissions.canManageZonalSites(auth.canView);
+    final hasDivisionAccess =
+        UserPermissions.canManageDivisionSites(auth.canView);
     final futures = <Future<void>>[];
-    if (zonal) {
+    if (zonal && hasZonalAccess) {
       futures.add(
         context.read<ZonalProvider>().loadSites(userId: uid).catchError((_) {}),
       );
     }
-    if (division) {
+    if (division && hasDivisionAccess) {
       futures.add(
         context
             .read<DivisionProvider>()
@@ -124,19 +144,76 @@ class _SitesManagementViewState extends State<SitesManagementView> {
     }
   }
 
+  String _moduleDescription({
+    required bool hasZonalAccess,
+    required bool hasDivisionAccess,
+  }) {
+    if (hasZonalAccess && hasDivisionAccess) {
+      return 'My Zonal & My Division';
+    }
+    if (hasZonalAccess) return 'My Zonal';
+    if (hasDivisionAccess) return 'My Division';
+    return 'your assigned modules';
+  }
+
   Future<void> _showSiteDialog({ManagedSite? site}) async {
     final isEditing = site != null;
+    final auth = context.read<AuthProvider>();
+    final hasZonalAccess = UserPermissions.canManageZonalSites(auth.canView);
+    final hasDivisionAccess =
+        UserPermissions.canManageDivisionSites(auth.canView);
+    final existingSites = context.read<ManagedSitesProvider>().sites;
+    final scheduleChoices = _selectableScheduleSites();
+
+    String? initialDropdownValue;
+    if (isEditing) {
+      final existingNameUpper = site.name.trim().toUpperCase();
+      final existingSchedUpper = site.scheduleName.trim().toUpperCase();
+      final matchIdx = scheduleChoices.indexWhere(
+        (s) => s == existingNameUpper || s == existingSchedUpper,
+      );
+      initialDropdownValue =
+          matchIdx != -1 ? scheduleChoices[matchIdx] : _customSiteChoice;
+    } else if (scheduleChoices.isNotEmpty) {
+      final existingNames =
+          existingSites.map((s) => s.name.trim().toUpperCase()).toSet();
+      final unused = scheduleChoices.where((s) => !existingNames.contains(s));
+      initialDropdownValue =
+          unused.isNotEmpty ? unused.first : scheduleChoices.first;
+    } else {
+      initialDropdownValue = _customSiteChoice;
+    }
+
+    String selectedScheduleSite = initialDropdownValue;
     final formKey = GlobalKey<FormState>();
-    final nameCtrl = TextEditingController(text: site?.name ?? '');
-    final codeCtrl = TextEditingController(text: site?.siteCode ?? '');
-    final zoneCtrl = TextEditingController(text: site?.zone ?? 'TN-V');
+    final initialSiteName = isEditing
+        ? site.name
+        : (selectedScheduleSite != _customSiteChoice
+            ? selectedScheduleSite
+            : '');
+    final nameCtrl = TextEditingController(text: initialSiteName);
+    final codeCtrl = TextEditingController(
+      text: isEditing
+          ? site.siteCode
+          : (selectedScheduleSite != _customSiteChoice
+              ? ManagedSite.suggestCode(selectedScheduleSite)
+              : ''),
+    );
+    final zoneCtrl = TextEditingController(
+      text: site?.zone ??
+          (hasDivisionAccess && !hasZonalAccess ? 'Division - I' : 'TN-V'),
+    );
     final stateCtrl = TextEditingController(text: site?.state ?? 'Tamil Nadu');
 
     bool codeManuallyEdited = isEditing;
-    bool selZonal = site?.isZonal ?? true;
-    bool selDivision = site?.isDivision ?? false;
+    bool selZonal = site?.isZonal ?? hasZonalAccess;
+    bool selDivision = site?.isDivision ?? (!hasZonalAccess && hasDivisionAccess);
     bool isSubmitting = false;
     String? dialogError;
+    final targetDesc = _moduleDescription(
+      hasZonalAccess: hasZonalAccess,
+      hasDivisionAccess: hasDivisionAccess,
+    );
 
     await showDialog<void>(
       context: context,
@@ -179,38 +256,95 @@ class _SitesManagementViewState extends State<SitesManagementView> {
                       children: [
                         Text(
                           isEditing
-                              ? 'Update your personal site details and select where it appears for your account.'
-                              : 'Add a personal site for your own My Zonal and/or My Division data.',
+                              ? 'Update your personal site details for $targetDesc.'
+                              : 'Select a site from Schedule Sites for your own $targetDesc data.',
                           style: const TextStyle(
                             fontSize: 12.5,
                             color: AppColors.textSecondary,
                           ),
                         ),
                         const SizedBox(height: 14),
-                        TextFormField(
-                          controller: nameCtrl,
-                          textCapitalization: TextCapitalization.words,
-                          autofocus: !isEditing,
+                        DropdownButtonFormField<String>(
+                          key: ValueKey('sched_site_dd_$selectedScheduleSite'),
+                          initialValue: selectedScheduleSite,
+                          isExpanded: true,
                           decoration: InputDecoration(
-                            labelText: 'Site Name *',
-                            hintText: 'e.g. Redhills, Old Washermanpet',
+                            labelText: 'Select Site (Schedule Sites) *',
                             prefixIcon: const Icon(Icons.location_on_outlined),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(10),
                             ),
                           ),
+                          items: [
+                            ...scheduleChoices.map(
+                              (s) => DropdownMenuItem<String>(
+                                value: s,
+                                child: Text(
+                                  s,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                            const DropdownMenuItem<String>(
+                              value: _customSiteChoice,
+                              child: Text(
+                                'Other (Enter custom site name)...',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                           onChanged: (val) {
-                            if (!codeManuallyEdited) {
-                              codeCtrl.text = ManagedSite.suggestCode(val);
-                            }
+                            if (val == null) return;
+                            setModalState(() {
+                              selectedScheduleSite = val;
+                              if (val != _customSiteChoice) {
+                                nameCtrl.text = val;
+                                if (!isEditing && !codeManuallyEdited) {
+                                  codeCtrl.text = ManagedSite.suggestCode(val);
+                                }
+                              } else if (!isEditing) {
+                                nameCtrl.clear();
+                                if (!codeManuallyEdited) {
+                                  codeCtrl.clear();
+                                }
+                              }
+                            });
                           },
                           validator: (val) {
-                            if (val == null || val.trim().isEmpty) {
-                              return 'Please enter site name';
+                            if (val == null || val.isEmpty) {
+                              return 'Please select a site';
                             }
                             return null;
                           },
                         ),
+                        if (selectedScheduleSite == _customSiteChoice) ...[
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: nameCtrl,
+                            textCapitalization: TextCapitalization.words,
+                            autofocus: !isEditing,
+                            decoration: InputDecoration(
+                              labelText: 'Custom Site Name *',
+                              hintText: 'e.g. Redhills, Old Washermanpet',
+                              prefixIcon: const Icon(Icons.edit_location_outlined),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            onChanged: (val) {
+                              if (!codeManuallyEdited && !isEditing) {
+                                codeCtrl.text = ManagedSite.suggestCode(val);
+                              }
+                            },
+                            validator: (val) {
+                              if (selectedScheduleSite == _customSiteChoice &&
+                                  (val == null || val.trim().isEmpty)) {
+                                return 'Please enter site name';
+                              }
+                              return null;
+                            },
+                          ),
+                        ],
                         const SizedBox(height: 12),
                         TextFormField(
                           controller: codeCtrl,
@@ -271,42 +405,49 @@ class _SitesManagementViewState extends State<SitesManagementView> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 14),
-                        const Text(
-                          'ENABLE IN YOUR MODULES (MULTI-SELECT)',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.silverDark,
-                            letterSpacing: 0.7,
+                        if (hasZonalAccess || hasDivisionAccess) ...[
+                          const SizedBox(height: 14),
+                          Text(
+                            hasZonalAccess && hasDivisionAccess
+                                ? 'ENABLE IN YOUR MODULES (MULTI-SELECT)'
+                                : 'MODULE',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.silverDark,
+                              letterSpacing: 0.7,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _ModuleToggleButton(
-                                label: 'Zonal',
-                                icon: Icons.storefront_rounded,
-                                selected: selZonal,
-                                activeColor: const Color(0xFFD97706),
-                                onTap: () =>
-                                    setModalState(() => selZonal = !selZonal),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: _ModuleToggleButton(
-                                label: 'Division',
-                                icon: Icons.domain_rounded,
-                                selected: selDivision,
-                                activeColor: const Color(0xFF0F766E),
-                                onTap: () => setModalState(
-                                    () => selDivision = !selDivision),
-                              ),
-                            ),
-                          ],
-                        ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              if (hasZonalAccess)
+                                Expanded(
+                                  child: _ModuleToggleButton(
+                                    label: 'Zonal',
+                                    icon: Icons.storefront_rounded,
+                                    selected: selZonal,
+                                    activeColor: const Color(0xFFD97706),
+                                    onTap: () =>
+                                        setModalState(() => selZonal = !selZonal),
+                                  ),
+                                ),
+                              if (hasZonalAccess && hasDivisionAccess)
+                                const SizedBox(width: 10),
+                              if (hasDivisionAccess)
+                                Expanded(
+                                  child: _ModuleToggleButton(
+                                    label: 'Division',
+                                    icon: Icons.domain_rounded,
+                                    selected: selDivision,
+                                    activeColor: const Color(0xFF0F766E),
+                                    onTap: () => setModalState(
+                                        () => selDivision = !selDivision),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
                         if (dialogError != null) ...[
                           const SizedBox(height: 10),
                           Text(
@@ -334,10 +475,19 @@ class _SitesManagementViewState extends State<SitesManagementView> {
                       ? null
                       : () async {
                           if (!formKey.currentState!.validate()) return;
-                          if (!selZonal && !selDivision) {
+                          final visibleHasSelection =
+                              (hasZonalAccess && selZonal) ||
+                                  (hasDivisionAccess && selDivision);
+                          if (!visibleHasSelection) {
                             setModalState(() {
-                              dialogError =
-                                  'Select at least one module (Zonal or Division).';
+                              if (hasZonalAccess && hasDivisionAccess) {
+                                dialogError =
+                                    'Select at least one module (Zonal or Division).';
+                              } else if (hasZonalAccess) {
+                                dialogError = 'Please select Zonal.';
+                              } else {
+                                dialogError = 'Please select Division.';
+                              }
                             });
                             return;
                           }
@@ -653,6 +803,13 @@ class _SitesManagementViewState extends State<SitesManagementView> {
   Widget build(BuildContext context) {
     final provider = context.watch<ManagedSitesProvider>();
     final auth = context.watch<AuthProvider>();
+    final hasZonalAccess = UserPermissions.canManageZonalSites(auth.canView);
+    final hasDivisionAccess =
+        UserPermissions.canManageDivisionSites(auth.canView);
+    final targetDesc = _moduleDescription(
+      hasZonalAccess: hasZonalAccess,
+      hasDivisionAccess: hasDivisionAccess,
+    );
     final filtered = provider.filteredSites;
     final total = provider.sites.length;
 
@@ -756,9 +913,9 @@ class _SitesManagementViewState extends State<SitesManagementView> {
                   ],
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  'Configure your own sites for My Zonal & My Division.',
-                  style: TextStyle(
+                Text(
+                  'Configure your own sites for $targetDesc.',
+                  style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.textSecondary,
                   ),
@@ -820,13 +977,14 @@ class _SitesManagementViewState extends State<SitesManagementView> {
                     color: AppColors.primary,
                     child: filtered.isEmpty
                         ? ListView(
-                            children: const [
-                              SizedBox(height: 80),
+                            children: [
+                              const SizedBox(height: 80),
                               Center(
                                 child: Padding(
-                                  padding: EdgeInsets.symmetric(horizontal: 24),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 24),
                                   child: Text(
-                                    'No personal sites added yet.\nTap Add Site to set up your own Zonal or Division sites.',
+                                    'No personal sites added yet.\nTap Add Site to set up your own sites for $targetDesc.',
                                     textAlign: TextAlign.center,
                                     style: AppTextStyles.bodyMedium,
                                   ),
@@ -843,7 +1001,12 @@ class _SitesManagementViewState extends State<SitesManagementView> {
                               final site = filtered[index];
                               final isUpdating =
                                   provider.isUpdatingSite(site.id);
-                              return _buildSiteCard(site, isUpdating);
+                              return _buildSiteCard(
+                                site,
+                                isUpdating,
+                                hasZonalAccess: hasZonalAccess,
+                                hasDivisionAccess: hasDivisionAccess,
+                              );
                             },
                           ),
                   ),
@@ -853,7 +1016,12 @@ class _SitesManagementViewState extends State<SitesManagementView> {
     );
   }
 
-  Widget _buildSiteCard(ManagedSite site, bool isUpdating) {
+  Widget _buildSiteCard(
+    ManagedSite site,
+    bool isUpdating, {
+    required bool hasZonalAccess,
+    required bool hasDivisionAccess,
+  }) {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       decoration: BoxDecoration(
@@ -948,31 +1116,36 @@ class _SitesManagementViewState extends State<SitesManagementView> {
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _ModuleToggleButton(
-                  label: 'Zonal',
-                  icon: Icons.storefront_rounded,
-                  selected: site.isZonal,
-                  activeColor: const Color(0xFFD97706),
-                  onTap: () => _toggleModule(site, isZonal: !site.isZonal),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _ModuleToggleButton(
-                  label: 'Division',
-                  icon: Icons.domain_rounded,
-                  selected: site.isDivision,
-                  activeColor: const Color(0xFF0F766E),
-                  onTap: () =>
-                      _toggleModule(site, isDivision: !site.isDivision),
-                ),
-              ),
-            ],
-          ),
+          if (hasZonalAccess || hasDivisionAccess) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                if (hasZonalAccess)
+                  Expanded(
+                    child: _ModuleToggleButton(
+                      label: 'Zonal',
+                      icon: Icons.storefront_rounded,
+                      selected: site.isZonal,
+                      activeColor: const Color(0xFFD97706),
+                      onTap: () => _toggleModule(site, isZonal: !site.isZonal),
+                    ),
+                  ),
+                if (hasZonalAccess && hasDivisionAccess)
+                  const SizedBox(width: 10),
+                if (hasDivisionAccess)
+                  Expanded(
+                    child: _ModuleToggleButton(
+                      label: 'Division',
+                      icon: Icons.domain_rounded,
+                      selected: site.isDivision,
+                      activeColor: const Color(0xFF0F766E),
+                      onTap: () =>
+                          _toggleModule(site, isDivision: !site.isDivision),
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );

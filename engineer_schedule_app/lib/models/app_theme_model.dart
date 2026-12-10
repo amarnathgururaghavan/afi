@@ -242,6 +242,9 @@ extension DefaultOpeningTabMetadata on DefaultOpeningTabOption {
   }
 
   bool isPermitted(bool Function(AppTab) canView) {
+    if (this == DefaultOpeningTabOption.settingsSites) {
+      return UserPermissions.canAccessSettingsSites(canView);
+    }
     final tab = requiredPermissionTab;
     return tab == null || canView(tab);
   }

@@ -841,8 +841,59 @@ void main() {
         expect(find.text('Settings • Sites'), findsOneWidget);
         expect(find.text('Madurai Own'), findsOneWidget);
         expect(find.text('Old Washermanpet'), findsNothing);
+        // Zonal-only user sees ONLY the Zonal option, NOT Division
+        expect(find.text('Zonal'), findsOneWidget);
+        expect(find.text('Division'), findsNothing);
         // Shared Schedule Sites dialog is only shown to admins
         expect(find.text('Schedule Sites'), findsNothing);
+
+        // Open Add Site dialog: shows Schedule Sites dropdown (without LEAVE) & ONLY Zonal option
+        await tester.tap(find.text('Add Site'));
+        await tester.pumpAndSettle();
+        expect(find.text('Select Site (Schedule Sites) *'), findsOneWidget);
+        expect(find.text('Zonal'), findsNWidgets(2));
+        expect(find.text('Division'), findsNothing);
+
+        // Open Schedule Sites dropdown and pick REDHILLS
+        await tester.tap(find.byType(DropdownButtonFormField<String>));
+        await tester.pumpAndSettle();
+        final dropdownMenuScroll = find.byType(Scrollable).last;
+        expect(
+          find.descendant(
+            of: dropdownMenuScroll,
+            matching: find.text('LEAVE'),
+          ),
+          findsNothing,
+        );
+        final redhillsOption = find.descendant(
+          of: dropdownMenuScroll,
+          matching: find.text('REDHILLS'),
+        );
+        await tester.scrollUntilVisible(
+          redhillsOption,
+          200,
+          scrollable: dropdownMenuScroll,
+        );
+        await tester.ensureVisible(redhillsOption);
+        await tester.pumpAndSettle();
+        await tester.tap(redhillsOption);
+        await tester.pumpAndSettle();
+
+        // Suggested code RDH fills automatically and saves under Zonal only
+        expect(find.text('RDH'), findsOneWidget);
+        await tester.tap(
+          find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.widgetWithText(FilledButton, 'Add Site'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('REDHILLS'), findsOneWidget);
+        final rdhSite =
+            managedSites.sites.firstWhere((s) => s.siteCode == 'RDH');
+        expect(rdhSite.isZonal, isTrue);
+        expect(rdhSite.isDivision, isFalse);
 
         // Open My Zonal -> Maintenance Complaints: sees only eng-1's own site & complaint
         await tester.tap(find.byTooltip('Open Menu'));
@@ -870,6 +921,121 @@ void main() {
         expect(find.text('Murugan Own Pump'), findsOneWidget);
         expect(find.text('Old Washermanpet'), findsNothing);
         expect(find.text('Admin Only Equipment'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'User without Zonal or Division access does not see Sites in Settings drawer',
+      (WidgetTester tester) async {
+        final auth = _FakeAuthProvider(
+          isAdmin: false,
+          currentUserId: 'eng-notes-only',
+          profile: const ProfileModel(
+            id: 'eng-notes-only',
+            email: 'notes@test.com',
+            fullName: 'Nandakumar R',
+            role: 'user',
+          ),
+        );
+        final zonal = ZonalProvider(service: _FakeZonalService());
+        final division = DivisionProvider(service: _FakeZonalService());
+
+        await tester.pumpWidget(
+          _buildTestApp(auth: auth, zonal: zonal, division: division),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byTooltip('Open Menu'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Settings'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Theme & Default Tab'), findsOneWidget);
+        expect(find.text('Sites'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Division-only user sees Settings > Sites with ONLY Division option and no Zonal option',
+      (WidgetTester tester) async {
+        const divisionOnlyPerms = UserPermissions({
+          AppTab.maintenanceNotes: TabPermission.all,
+          AppTab.keepNotes: TabPermission.all,
+          AppTab.schedule: TabPermission.all,
+          AppTab.zonalComplaints: TabPermission.none,
+          AppTab.zonalCash: TabPermission.none,
+          AppTab.divisionComplaints: TabPermission.all,
+          AppTab.adminUsers: TabPermission.none,
+          AppTab.adminSites: TabPermission.none,
+        });
+        final auth = _FakeAuthProvider(
+          isAdmin: false,
+          currentUserId: 'div-user-1',
+          profile: const ProfileModel(
+            id: 'div-user-1',
+            email: 'div@test.com',
+            fullName: 'Division Engineer',
+            role: 'user',
+            permissions: divisionOnlyPerms,
+          ),
+        );
+        final zonal = ZonalProvider(service: _FakeZonalService());
+        final division = DivisionProvider(service: _FakeZonalService());
+        final managedSites = ManagedSitesProvider(
+          service: _FakeManagedSitesService(
+            initialSites: const [
+              ManagedSite(
+                id: 'ms-div',
+                userId: 'div-user-1',
+                siteCode: 'AVD',
+                name: 'Avadi Division',
+                scheduleName: 'AVADI DIVISION',
+                isDivision: true,
+              ),
+            ],
+          ),
+        );
+
+        await tester.pumpWidget(
+          _buildTestApp(
+            auth: auth,
+            zonal: zonal,
+            division: division,
+            managedSites: managedSites,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byTooltip('Open Menu'));
+        await tester.pumpAndSettle();
+        final drawerScroll = find.descendant(
+          of: find.byType(Drawer),
+          matching: find.byType(Scrollable),
+        ).first;
+        await tester.scrollUntilVisible(
+          find.text('Settings'),
+          200,
+          scrollable: drawerScroll,
+        );
+        await tester.ensureVisible(find.text('Settings'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Settings'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Sites'),
+          100,
+          scrollable: drawerScroll,
+        );
+        await tester.ensureVisible(find.text('Sites'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Sites'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Settings • Sites'), findsOneWidget);
+        expect(find.text('Avadi Division'), findsOneWidget);
+        expect(find.text('Division'), findsOneWidget);
+        expect(find.text('Zonal'), findsNothing);
       },
     );
   });
