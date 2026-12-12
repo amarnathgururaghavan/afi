@@ -2,17 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/managed_site_model.dart';
-import '../models/user_permissions_model.dart';
 import '../providers/auth_provider.dart';
-import '../providers/division_provider.dart';
 import '../providers/managed_sites_provider.dart';
 import '../providers/schedule_provider.dart';
 import '../providers/zonal_provider.dart';
 import '../utils/constants.dart';
 
-/// Per-user Sites management view under Settings > Sites.
+/// Per-user Zonal Sites management view under Settings > Sites.
 ///
-/// Each signed-in user manages their own Zonal & Division sites independently
+/// Each Zonal user manages their own Zonal sites independently
 /// (no shared/common site list across users). Admins additionally have an
 /// optional "Schedule Sites" button to manage the shared Schedule dropdown sites.
 class SitesManagementView extends StatefulWidget {
@@ -85,51 +83,23 @@ class _SitesManagementViewState extends State<SitesManagementView> {
   Future<void> _syncDownstreamProviders({
     String? userId,
     bool zonal = true,
-    bool division = true,
   }) async {
     final auth = context.read<AuthProvider>();
     final uid = userId ?? auth.currentUserId;
-    final hasZonalAccess = UserPermissions.canManageZonalSites(auth.canView);
-    final hasDivisionAccess =
-        UserPermissions.canManageDivisionSites(auth.canView);
-    final futures = <Future<void>>[];
-    if (zonal && hasZonalAccess) {
-      futures.add(
-        context.read<ZonalProvider>().loadSites(userId: uid).catchError((_) {}),
-      );
-    }
-    if (division && hasDivisionAccess) {
-      futures.add(
-        context
-            .read<DivisionProvider>()
-            .loadSites(userId: uid)
-            .catchError((_) {}),
-      );
-    }
-    if (futures.isNotEmpty) {
-      await Future.wait(futures);
-    }
+    if (!zonal) return;
+    await context.read<ZonalProvider>().loadSites(userId: uid).catchError((_) {});
   }
 
   Future<void> _toggleModule(
     ManagedSite site, {
-    bool? isZonal,
-    bool? isDivision,
+    required bool isZonal,
   }) async {
     final managed = context.read<ManagedSitesProvider>();
     final uid = context.read<AuthProvider>().currentUserId;
     try {
-      await managed.toggleModule(
-        site,
-        isZonal: isZonal,
-        isDivision: isDivision,
-      );
+      await managed.toggleModule(site, isZonal: isZonal);
       if (!mounted) return;
-      await _syncDownstreamProviders(
-        userId: uid,
-        zonal: isZonal != null,
-        division: isDivision != null,
-      );
+      await _syncDownstreamProviders(userId: uid, zonal: true);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -144,24 +114,8 @@ class _SitesManagementViewState extends State<SitesManagementView> {
     }
   }
 
-  String _moduleDescription({
-    required bool hasZonalAccess,
-    required bool hasDivisionAccess,
-  }) {
-    if (hasZonalAccess && hasDivisionAccess) {
-      return 'My Zonal & My Division';
-    }
-    if (hasZonalAccess) return 'My Zonal';
-    if (hasDivisionAccess) return 'My Division';
-    return 'your assigned modules';
-  }
-
   Future<void> _showSiteDialog({ManagedSite? site}) async {
     final isEditing = site != null;
-    final auth = context.read<AuthProvider>();
-    final hasZonalAccess = UserPermissions.canManageZonalSites(auth.canView);
-    final hasDivisionAccess =
-        UserPermissions.canManageDivisionSites(auth.canView);
     final existingSites = context.read<ManagedSitesProvider>().sites;
     final scheduleChoices = _selectableScheduleSites();
 
@@ -199,21 +153,13 @@ class _SitesManagementViewState extends State<SitesManagementView> {
               ? ManagedSite.suggestCode(selectedScheduleSite)
               : ''),
     );
-    final zoneCtrl = TextEditingController(
-      text: site?.zone ??
-          (hasDivisionAccess && !hasZonalAccess ? 'Division - I' : 'TN-V'),
-    );
+    final zoneCtrl = TextEditingController(text: site?.zone ?? 'TN-V');
     final stateCtrl = TextEditingController(text: site?.state ?? 'Tamil Nadu');
 
     bool codeManuallyEdited = isEditing;
-    bool selZonal = site?.isZonal ?? hasZonalAccess;
-    bool selDivision = site?.isDivision ?? (!hasZonalAccess && hasDivisionAccess);
+    bool selZonal = site?.isZonal ?? true;
     bool isSubmitting = false;
     String? dialogError;
-    final targetDesc = _moduleDescription(
-      hasZonalAccess: hasZonalAccess,
-      hasDivisionAccess: hasDivisionAccess,
-    );
 
     await showDialog<void>(
       context: context,
@@ -256,8 +202,8 @@ class _SitesManagementViewState extends State<SitesManagementView> {
                       children: [
                         Text(
                           isEditing
-                              ? 'Update your personal site details for $targetDesc.'
-                              : 'Select a site from Schedule Sites for your own $targetDesc data.',
+                              ? 'Update your personal Zonal site details.'
+                              : 'Select a site from Schedule Sites for your own My Zonal data.',
                           style: const TextStyle(
                             fontSize: 12.5,
                             color: AppColors.textSecondary,
@@ -381,8 +327,8 @@ class _SitesManagementViewState extends State<SitesManagementView> {
                               child: TextFormField(
                                 controller: zoneCtrl,
                                 decoration: InputDecoration(
-                                  labelText: 'Zone / Division',
-                                  hintText: 'TN-V / Division - I',
+                                  labelText: 'Zone',
+                                  hintText: 'TN-V',
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),
                                   ),
@@ -405,49 +351,31 @@ class _SitesManagementViewState extends State<SitesManagementView> {
                             ),
                           ],
                         ),
-                        if (hasZonalAccess || hasDivisionAccess) ...[
-                          const SizedBox(height: 14),
-                          Text(
-                            hasZonalAccess && hasDivisionAccess
-                                ? 'ENABLE IN YOUR MODULES (MULTI-SELECT)'
-                                : 'MODULE',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.silverDark,
-                              letterSpacing: 0.7,
+                        const SizedBox(height: 14),
+                        const Text(
+                          'MODULE',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.silverDark,
+                            letterSpacing: 0.7,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _ModuleToggleButton(
+                                label: 'Zonal',
+                                icon: Icons.storefront_rounded,
+                                selected: selZonal,
+                                activeColor: const Color(0xFFD97706),
+                                onTap: () =>
+                                    setModalState(() => selZonal = !selZonal),
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              if (hasZonalAccess)
-                                Expanded(
-                                  child: _ModuleToggleButton(
-                                    label: 'Zonal',
-                                    icon: Icons.storefront_rounded,
-                                    selected: selZonal,
-                                    activeColor: const Color(0xFFD97706),
-                                    onTap: () =>
-                                        setModalState(() => selZonal = !selZonal),
-                                  ),
-                                ),
-                              if (hasZonalAccess && hasDivisionAccess)
-                                const SizedBox(width: 10),
-                              if (hasDivisionAccess)
-                                Expanded(
-                                  child: _ModuleToggleButton(
-                                    label: 'Division',
-                                    icon: Icons.domain_rounded,
-                                    selected: selDivision,
-                                    activeColor: const Color(0xFF0F766E),
-                                    onTap: () => setModalState(
-                                        () => selDivision = !selDivision),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ],
+                          ],
+                        ),
                         if (dialogError != null) ...[
                           const SizedBox(height: 10),
                           Text(
@@ -475,19 +403,9 @@ class _SitesManagementViewState extends State<SitesManagementView> {
                       ? null
                       : () async {
                           if (!formKey.currentState!.validate()) return;
-                          final visibleHasSelection =
-                              (hasZonalAccess && selZonal) ||
-                                  (hasDivisionAccess && selDivision);
-                          if (!visibleHasSelection) {
+                          if (!selZonal) {
                             setModalState(() {
-                              if (hasZonalAccess && hasDivisionAccess) {
-                                dialogError =
-                                    'Select at least one module (Zonal or Division).';
-                              } else if (hasZonalAccess) {
-                                dialogError = 'Please select Zonal.';
-                              } else {
-                                dialogError = 'Please select Division.';
-                              }
+                              dialogError = 'Please select Zonal.';
                             });
                             return;
                           }
@@ -511,7 +429,6 @@ class _SitesManagementViewState extends State<SitesManagementView> {
                                 zone: zoneCtrl.text.trim(),
                                 state: stateCtrl.text.trim(),
                                 isZonal: selZonal,
-                                isDivision: selDivision,
                               );
                             } else {
                               await managed.addSite(
@@ -521,7 +438,6 @@ class _SitesManagementViewState extends State<SitesManagementView> {
                                 zone: zoneCtrl.text.trim(),
                                 state: stateCtrl.text.trim(),
                                 isZonal: selZonal,
-                                isDivision: selDivision,
                               );
                             }
                             if (!mounted) return;
@@ -584,7 +500,7 @@ class _SitesManagementViewState extends State<SitesManagementView> {
         ),
         content: Text(
           'Permanently delete your site "${site.name} (${site.siteCode})"?\n\n'
-          'Tip: To only hide this site from My Zonal or My Division without losing your complaint/cash history, unselect its toggle button instead.',
+          'Tip: To only hide this site from My Zonal without losing your complaint/cash history, unselect its Zonal toggle instead.',
           style: const TextStyle(height: 1.4),
         ),
         actions: [
@@ -803,13 +719,6 @@ class _SitesManagementViewState extends State<SitesManagementView> {
   Widget build(BuildContext context) {
     final provider = context.watch<ManagedSitesProvider>();
     final auth = context.watch<AuthProvider>();
-    final hasZonalAccess = UserPermissions.canManageZonalSites(auth.canView);
-    final hasDivisionAccess =
-        UserPermissions.canManageDivisionSites(auth.canView);
-    final targetDesc = _moduleDescription(
-      hasZonalAccess: hasZonalAccess,
-      hasDivisionAccess: hasDivisionAccess,
-    );
     final filtered = provider.filteredSites;
     final total = provider.sites.length;
 
@@ -913,9 +822,9 @@ class _SitesManagementViewState extends State<SitesManagementView> {
                   ],
                 ),
                 const SizedBox(height: 6),
-                Text(
-                  'Configure your own sites for $targetDesc.',
-                  style: const TextStyle(
+                const Text(
+                  'Configure your own sites for My Zonal.',
+                  style: TextStyle(
                     fontSize: 12,
                     color: AppColors.textSecondary,
                   ),
@@ -984,7 +893,7 @@ class _SitesManagementViewState extends State<SitesManagementView> {
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 24),
                                   child: Text(
-                                    'No personal sites added yet.\nTap Add Site to set up your own sites for $targetDesc.',
+                                    'No personal sites added yet.\nTap Add Site to set up your own sites for My Zonal.',
                                     textAlign: TextAlign.center,
                                     style: AppTextStyles.bodyMedium,
                                   ),
@@ -1001,12 +910,7 @@ class _SitesManagementViewState extends State<SitesManagementView> {
                               final site = filtered[index];
                               final isUpdating =
                                   provider.isUpdatingSite(site.id);
-                              return _buildSiteCard(
-                                site,
-                                isUpdating,
-                                hasZonalAccess: hasZonalAccess,
-                                hasDivisionAccess: hasDivisionAccess,
-                              );
+                              return _buildSiteCard(site, isUpdating);
                             },
                           ),
                   ),
@@ -1016,12 +920,7 @@ class _SitesManagementViewState extends State<SitesManagementView> {
     );
   }
 
-  Widget _buildSiteCard(
-    ManagedSite site,
-    bool isUpdating, {
-    required bool hasZonalAccess,
-    required bool hasDivisionAccess,
-  }) {
+  Widget _buildSiteCard(ManagedSite site, bool isUpdating) {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
       decoration: BoxDecoration(
@@ -1116,36 +1015,20 @@ class _SitesManagementViewState extends State<SitesManagementView> {
               ),
             ],
           ),
-          if (hasZonalAccess || hasDivisionAccess) ...[
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                if (hasZonalAccess)
-                  Expanded(
-                    child: _ModuleToggleButton(
-                      label: 'Zonal',
-                      icon: Icons.storefront_rounded,
-                      selected: site.isZonal,
-                      activeColor: const Color(0xFFD97706),
-                      onTap: () => _toggleModule(site, isZonal: !site.isZonal),
-                    ),
-                  ),
-                if (hasZonalAccess && hasDivisionAccess)
-                  const SizedBox(width: 10),
-                if (hasDivisionAccess)
-                  Expanded(
-                    child: _ModuleToggleButton(
-                      label: 'Division',
-                      icon: Icons.domain_rounded,
-                      selected: site.isDivision,
-                      activeColor: const Color(0xFF0F766E),
-                      onTap: () =>
-                          _toggleModule(site, isDivision: !site.isDivision),
-                    ),
-                  ),
-              ],
-            ),
-          ],
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _ModuleToggleButton(
+                  label: 'Zonal',
+                  icon: Icons.storefront_rounded,
+                  selected: site.isZonal,
+                  activeColor: const Color(0xFFD97706),
+                  onTap: () => _toggleModule(site, isZonal: !site.isZonal),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );

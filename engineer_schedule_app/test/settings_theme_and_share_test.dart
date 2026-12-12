@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
 import 'package:engineer_schedule_app/models/app_theme_model.dart';
+import 'package:engineer_schedule_app/models/division_tracker_models.dart';
 import 'package:engineer_schedule_app/models/keep_note_model.dart';
 import 'package:engineer_schedule_app/models/maintenance_note_model.dart';
 import 'package:engineer_schedule_app/models/profile_model.dart';
@@ -17,6 +18,7 @@ import 'package:engineer_schedule_app/providers/schedule_provider.dart';
 import 'package:engineer_schedule_app/providers/theme_provider.dart';
 import 'package:engineer_schedule_app/providers/zonal_provider.dart';
 import 'package:engineer_schedule_app/screens/dashboard/dashboard_screen.dart';
+import 'package:engineer_schedule_app/services/division_maintenance_service.dart';
 import 'package:engineer_schedule_app/services/supabase_service.dart';
 import 'package:engineer_schedule_app/services/zonal_service.dart';
 import 'package:engineer_schedule_app/utils/constants.dart';
@@ -252,6 +254,15 @@ class _FakeZonalService implements ZonalService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _FakeDivisionMaintenanceService implements DivisionMaintenanceService {
+  @override
+  Future<TrackerFetchResult> fetchDashboard() async =>
+      TrackerFetchResult.connected(const TrackerSnapshot());
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _RecordingSupabaseService implements SupabaseService {
   String? lastSavedTheme;
   String? lastSavedDefaultTab;
@@ -435,7 +446,7 @@ void main() {
                 value: ZonalProvider(service: _FakeZonalService()),
               ),
               ChangeNotifierProvider<DivisionProvider>.value(
-                value: DivisionProvider(service: _FakeZonalService()),
+                value: DivisionProvider(service: _FakeDivisionMaintenanceService()),
               ),
             ],
             child: Consumer<ThemeProvider>(
@@ -564,7 +575,7 @@ void main() {
                 value: ZonalProvider(service: _FakeZonalService()),
               ),
               ChangeNotifierProvider<DivisionProvider>.value(
-                value: DivisionProvider(service: _FakeZonalService()),
+                value: DivisionProvider(service: _FakeDivisionMaintenanceService()),
               ),
             ],
             child: const MaterialApp(home: DashboardScreen()),

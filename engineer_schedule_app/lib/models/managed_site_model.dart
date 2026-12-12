@@ -1,4 +1,4 @@
-/// Per-user site catalog model shared across My Zonal and My Division.
+/// Per-user Zonal site catalog model for Settings > Sites.
 class ManagedSite {
   final String id;
   final String? userId;
@@ -9,7 +9,6 @@ class ManagedSite {
   final String state;
   final bool isSchedule;
   final bool isZonal;
-  final bool isDivision;
   final DateTime? createdAt;
 
   const ManagedSite({
@@ -21,8 +20,7 @@ class ManagedSite {
     this.zone = 'TN-V',
     this.state = 'Tamil Nadu',
     this.isSchedule = false,
-    this.isZonal = false,
-    this.isDivision = false,
+    this.isZonal = true,
     this.createdAt,
   });
 
@@ -40,7 +38,6 @@ class ManagedSite {
       state: (json['state']?.toString() ?? 'Tamil Nadu').trim(),
       isSchedule: json['is_schedule'] == true,
       isZonal: json['is_zonal'] == true,
-      isDivision: json['is_division'] == true,
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'].toString())
           : null,
@@ -57,7 +54,6 @@ class ManagedSite {
     String? state,
     bool? isSchedule,
     bool? isZonal,
-    bool? isDivision,
     DateTime? createdAt,
   }) {
     return ManagedSite(
@@ -70,7 +66,6 @@ class ManagedSite {
       state: state ?? this.state,
       isSchedule: isSchedule ?? this.isSchedule,
       isZonal: isZonal ?? this.isZonal,
-      isDivision: isDivision ?? this.isDivision,
       createdAt: createdAt ?? this.createdAt,
     );
   }

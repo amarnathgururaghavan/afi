@@ -3,8 +3,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/managed_site_model.dart';
 import '../utils/constants.dart';
 
-/// Service managing per-user sites in `public.managed_sites`, which
-/// atomically syncs the user's Zonal (`sites`) and Division (`division_sites`) flags.
+/// Service managing per-user Zonal sites in `public.managed_sites`, which
+/// atomically syncs the user's Zonal (`sites`) table.
 class ManagedSitesService {
   final SupabaseClient _client;
 
@@ -22,7 +22,10 @@ class ManagedSitesService {
   }
 
   Future<List<ManagedSite>> fetchSites({String? userId}) async {
-    var query = _client.from(DbTables.managedSites).select('*');
+    var query = _client
+        .from(DbTables.managedSites)
+        .select('*')
+        .eq('is_zonal', true);
     final uid = _resolveUserId(userId);
     if (uid != null && uid.isNotEmpty) {
       query = query.eq('user_id', uid);
@@ -41,8 +44,7 @@ class ManagedSitesService {
     String zone = 'TN-V',
     String state = 'Tamil Nadu',
     bool isSchedule = false,
-    bool isZonal = false,
-    bool isDivision = false,
+    bool isZonal = true,
   }) async {
     final cleanCode = siteCode.trim().toUpperCase();
     final cleanName = name.trim();
@@ -69,7 +71,7 @@ class ManagedSitesService {
             'state': state.trim().isEmpty ? 'Tamil Nadu' : state.trim(),
             'is_schedule': false,
             'is_zonal': isZonal,
-            'is_division': isDivision,
+            'is_division': false,
           })
           .select()
           .single();
@@ -91,7 +93,6 @@ class ManagedSitesService {
     String? state,
     bool? isSchedule,
     bool? isZonal,
-    bool? isDivision,
   }) async {
     final payload = <String, dynamic>{
       if (name != null) 'name': name.trim(),
@@ -100,7 +101,7 @@ class ManagedSitesService {
         'state': state.trim().isEmpty ? 'Tamil Nadu' : state.trim(),
       if (isSchedule != null) 'is_schedule': false,
       if (isZonal != null) 'is_zonal': isZonal,
-      if (isDivision != null) 'is_division': isDivision,
+      'is_division': false,
     };
     final uid = _resolveUserId(userId);
 

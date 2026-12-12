@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'package:engineer_schedule_app/models/division_tracker_models.dart';
 import 'package:engineer_schedule_app/models/keep_note_model.dart';
 import 'package:engineer_schedule_app/models/maintenance_note_model.dart';
 import 'package:engineer_schedule_app/models/profile_model.dart';
@@ -15,6 +16,7 @@ import 'package:engineer_schedule_app/providers/maintenance_notes_provider.dart'
 import 'package:engineer_schedule_app/providers/schedule_provider.dart';
 import 'package:engineer_schedule_app/providers/zonal_provider.dart';
 import 'package:engineer_schedule_app/screens/dashboard/dashboard_screen.dart';
+import 'package:engineer_schedule_app/services/division_maintenance_service.dart';
 import 'package:engineer_schedule_app/services/keep_notes_service.dart';
 import 'package:engineer_schedule_app/services/supabase_service.dart';
 import 'package:engineer_schedule_app/services/zonal_service.dart';
@@ -231,6 +233,32 @@ class _FakeZonalService implements ZonalService {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _FakeDivisionMaintenanceService implements DivisionMaintenanceService {
+  final TrackerSnapshot _snapshot;
+
+  _FakeDivisionMaintenanceService({TrackerSnapshot? snapshot})
+      : _snapshot = snapshot ??
+            const TrackerSnapshot(
+              sites: [
+                TrackerSite(
+                  sNo: '1',
+                  site: 'Avadi',
+                  region: 'Tamil Nadu',
+                  division: 'Division 1',
+                  inCharge: 'Amarnath Guru',
+                  area: 'Chennai',
+                ),
+              ],
+            );
+
+  @override
+  Future<TrackerFetchResult> fetchDashboard() async =>
+      TrackerFetchResult.connected(_snapshot);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _FakeSupabaseService implements SupabaseService {
   final List<ProfileModel> _profiles;
 
@@ -393,7 +421,7 @@ void main() {
                 value: ZonalProvider(service: _FakeZonalService()),
               ),
               ChangeNotifierProvider<DivisionProvider>.value(
-                value: DivisionProvider(service: _FakeZonalService()),
+                value: DivisionProvider(service: _FakeDivisionMaintenanceService()),
               ),
             ],
             child: const MaterialApp(home: DashboardScreen()),
@@ -570,13 +598,7 @@ void main() {
                 value: ZonalProvider(service: _FakeZonalService()),
               ),
               ChangeNotifierProvider<DivisionProvider>.value(
-                value: DivisionProvider(
-                  service: _FakeZonalService(
-                    initialSites: const [
-                      Site(id: 'DIV1', name: 'Chennai North Division'),
-                    ],
-                  ),
-                ),
+                value: DivisionProvider(service: _FakeDivisionMaintenanceService()),
               ),
             ],
             child: const MaterialApp(home: DashboardScreen()),
@@ -598,14 +620,14 @@ void main() {
         expect(find.text('My Zonal'), findsNothing);
         expect(find.text('Admin Menu'), findsNothing);
 
-        // Navigate to My Division -> View-only hides Add Complaint button
+        // Navigate to My Division -> View-only hides Log Complaint button
         await tester.tap(find.text('My Division'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Maintenance Complaints').last);
+        await tester.tap(find.text('Maintenance Tracker').last);
         await tester.pumpAndSettle();
 
-        expect(find.text('My Division • Maintenance Complaints'), findsOneWidget);
-        expect(find.text('Add Complaint'), findsNothing);
+        expect(find.text('My Division • Maintenance Tracker'), findsOneWidget);
+        expect(find.text('Log Complaint'), findsNothing);
       },
     );
   });

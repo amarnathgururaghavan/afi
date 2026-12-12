@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../models/managed_site_model.dart';
 import '../services/managed_sites_service.dart';
 
-/// Provider managing per-user site configurations and module flags (Zonal, Division).
+/// Provider managing per-user Zonal site configurations.
 class ManagedSitesProvider extends ChangeNotifier {
   final ManagedSitesService _service;
 
@@ -99,8 +99,7 @@ class ManagedSitesProvider extends ChangeNotifier {
     String zone = 'TN-V',
     String state = 'Tamil Nadu',
     bool isSchedule = false,
-    bool isZonal = false,
-    bool isDivision = false,
+    bool isZonal = true,
   }) async {
     final effectiveUserId = userId ?? _currentUserId;
     final created = await _service.addSite(
@@ -111,7 +110,6 @@ class ManagedSitesProvider extends ChangeNotifier {
       state: state,
       isSchedule: isSchedule,
       isZonal: isZonal,
-      isDivision: isDivision,
     );
     _sites = [..._sites, created]
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
@@ -125,13 +123,11 @@ class ManagedSitesProvider extends ChangeNotifier {
     ManagedSite site, {
     bool? isSchedule,
     bool? isZonal,
-    bool? isDivision,
   }) async {
     final idx = _sites.indexWhere((s) => s.id == site.id);
     final optimistic = site.copyWith(
       isSchedule: isSchedule ?? site.isSchedule,
       isZonal: isZonal ?? site.isZonal,
-      isDivision: isDivision ?? site.isDivision,
     );
 
     _updatingIds.add(site.id);
@@ -147,7 +143,6 @@ class ManagedSitesProvider extends ChangeNotifier {
         userId: _currentUserId,
         isSchedule: isSchedule,
         isZonal: isZonal,
-        isDivision: isDivision,
       );
       final newIdx = _sites.indexWhere((s) => s.id == site.id);
       if (newIdx != -1) {
@@ -175,7 +170,6 @@ class ManagedSitesProvider extends ChangeNotifier {
     required String state,
     bool? isSchedule,
     required bool isZonal,
-    required bool isDivision,
   }) async {
     _updatingIds.add(site.id);
     notifyListeners();
@@ -189,7 +183,6 @@ class ManagedSitesProvider extends ChangeNotifier {
         state: state,
         isSchedule: isSchedule,
         isZonal: isZonal,
-        isDivision: isDivision,
       );
       final idx = _sites.indexWhere((s) => s.id == site.id);
       if (idx != -1) {

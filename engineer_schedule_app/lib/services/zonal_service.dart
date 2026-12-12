@@ -1,8 +1,8 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/zonal_models.dart';
 
-/// Service managing API calls to Supabase for "My Zonal" and "My Division" modules:
-/// - Retail Outlet / Division Sites
+/// Service managing API calls to Supabase for the "My Zonal" module:
+/// - Retail Outlet Sites
 /// - Maintenance Complaints
 /// - 4-Nozzle Cash Verifications & Reconciliations
 class ZonalService {
@@ -21,16 +21,6 @@ class ZonalService {
     this.siteLabel = 'Zonal',
     this.complaintIdPrefix = 'MNT',
   }) : _client = client ?? Supabase.instance.client;
-
-  /// Creates a service instance scoped to "My Division" Supabase tables.
-  factory ZonalService.division({SupabaseClient? client}) => ZonalService(
-        client: client,
-        sitesTable: 'division_sites',
-        complaintsTable: 'division_maintenance_complaints',
-        realtimeChannelName: 'division-complaints-changes',
-        siteLabel: 'Division',
-        complaintIdPrefix: 'DIVMNT',
-      );
 
   String? _resolveUserId([String? userId]) {
     final clean = userId?.trim();
@@ -80,9 +70,7 @@ class ZonalService {
             'id': cleanId,
             'name': cleanName,
             'state': state.trim().isEmpty ? 'Tamil Nadu' : state.trim(),
-            'zone': zone.trim().isEmpty
-                ? (sitesTable == 'division_sites' ? 'Division' : 'TN-V')
-                : zone.trim(),
+            'zone': zone.trim().isEmpty ? 'TN-V' : zone.trim(),
           })
           .select()
           .single();

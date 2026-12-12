@@ -632,7 +632,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 case MainMenu.myDivision:
                   context.read<DivisionProvider>().initialize(
                         forceRefresh: true,
-                        userId: context.read<AuthProvider>().currentUserId,
                       );
                   break;
                 case MainMenu.admin:
@@ -646,9 +645,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ?.loadSites(userId: authProv.currentUserId)
                         .catchError((_) {});
                     _readZonalSafe()
-                        ?.loadSites(userId: authProv.currentUserId)
-                        .catchError((_) {});
-                    _readDivisionSafe()
                         ?.loadSites(userId: authProv.currentUserId)
                         .catchError((_) {});
                     context
@@ -764,7 +760,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ? 'My Zonal • Maintenance Complaints'
             : 'My Zonal • Cash Checking';
       case MainMenu.myDivision:
-        return 'My Division • Maintenance Complaints';
+        return 'My Division • Maintenance Tracker';
       case MainMenu.admin:
         return 'Admin Menu • Users';
       case MainMenu.settings:
@@ -1251,12 +1247,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   _buildDrawerExpansionTile(
                     icon: Icons.domain_rounded,
                     title: 'My Division',
-                    subtitle: 'Maintenance Complaints',
+                    subtitle: 'Maintenance Tracker',
                     isAnyChildSelected: _mainMenu == MainMenu.myDivision,
                     children: [
                       _buildDrawerSubItem(
                         icon: Icons.build_circle_outlined,
-                        title: 'Maintenance Complaints',
+                        title: 'Maintenance Tracker',
                         isSelected: _mainMenu == MainMenu.myDivision,
                         onTap: () {
                           Navigator.of(context).pop();
