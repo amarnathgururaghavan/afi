@@ -681,44 +681,73 @@ class TrackerSnapshot {
 
   /// Returns a view of this snapshot restricted to [allowedDivisions].
   TrackerSnapshot filteredByDivisions(Iterable<String> allowedDivisions) {
-    final allowedSet = allowedDivisions
+    return filteredByScope(
+      allowedDivisions: allowedDivisions,
+      allowedSites: const [],
+    );
+  }
+
+  /// Returns a view of this snapshot restricted to the UNION of
+  /// [allowedDivisions] and specific [allowedSites] (case-insensitive site match).
+  TrackerSnapshot filteredByScope({
+    required Iterable<String> allowedDivisions,
+    required Iterable<String> allowedSites,
+  }) {
+    final allowedDivSet = allowedDivisions
         .map((d) => d.trim())
         .where((d) => d.isNotEmpty)
         .toSet();
-    final filteredSites =
-        sites.where((s) => allowedSet.contains(s.division)).toList();
-    final filteredDivisionsMeta = divisionsMeta
-        .where((d) => allowedSet.contains(d.division))
-        .toList();
+    final allowedSiteSet = allowedSites
+        .map((s) => s.trim().toLowerCase())
+        .where((s) => s.isNotEmpty)
+        .toSet();
 
-    final allowedRegions = <String>{
-      for (final s in filteredSites)
-        if (s.region.isNotEmpty) s.region,
-      for (final d in filteredDivisionsMeta)
-        if (d.region.isNotEmpty) d.region,
-    };
+    bool matches(String division, String site) {
+      if (division.isNotEmpty && allowedDivSet.contains(division)) return true;
+      if (site.isNotEmpty && allowedSiteSet.contains(site.toLowerCase())) {
+        return true;
+      }
+      return false;
+    }
+
+    final filteredSites =
+        sites.where((s) => matches(s.division, s.site)).toList();
+
+    final effectiveDivisions = <String>{...allowedDivSet};
+    final allowedRegions = <String>{};
+    for (final s in filteredSites) {
+      if (s.division.isNotEmpty) effectiveDivisions.add(s.division);
+      if (s.region.isNotEmpty) allowedRegions.add(s.region);
+    }
+
+    final filteredDivisionsMeta = divisionsMeta
+        .where((d) => effectiveDivisions.contains(d.division))
+        .toList();
+    for (final d in filteredDivisionsMeta) {
+      if (d.region.isNotEmpty) allowedRegions.add(d.region);
+    }
 
     final filteredRegionsMeta = regionsMeta
         .where((r) => allowedRegions.contains(r.region))
         .toList();
     final filteredKaRotation = kaRotation
-        .where((k) => allowedSet.contains(k.division))
+        .where((k) => effectiveDivisions.contains(k.division))
         .toList();
     final filteredLeads = divisionLeads
-        .where((l) => allowedSet.contains(l.division))
+        .where((l) => effectiveDivisions.contains(l.division))
         .toList();
     final filteredMatrix = siteContactMatrix
-        .where((m) => allowedSet.contains(m.division))
+        .where((m) => matches(m.division, m.trackerSite))
         .toList();
     final filteredComplaints = complaints
-        .where((c) => allowedSet.contains(c.division))
+        .where((c) => matches(c.division, c.site))
         .toList();
 
-    final orderedAllowedDivs = kAllMaintenanceDivisions
-        .where(allowedSet.contains)
+    final orderedDivs = kAllMaintenanceDivisions
+        .where(effectiveDivisions.contains)
         .toList();
-    for (final d in allowedSet) {
-      if (!orderedAllowedDivs.contains(d)) orderedAllowedDivs.add(d);
+    for (final d in effectiveDivisions) {
+      if (!orderedDivs.contains(d)) orderedDivs.add(d);
     }
 
     return TrackerSnapshot(
@@ -727,11 +756,11 @@ class TrackerSnapshot {
       spreadsheetUrl: spreadsheetUrl,
       generatedAt: generatedAt,
       nextId: nextId,
-      tgNote: allowedSet.contains('Division 8') ? tgNote : '',
+      tgNote: effectiveDivisions.contains('Division 8') ? tgNote : '',
       sites: filteredSites,
       dropdowns: TrackerDropdowns(
         regions: allowedRegions.toList(),
-        divisions: orderedAllowedDivs,
+        divisions: orderedDivs,
         statuses: dropdowns.statuses,
         departments: dropdowns.departments,
         priorities: dropdowns.priorities,

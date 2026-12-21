@@ -700,39 +700,49 @@ void main() {
         expect(find.text('My Division • Maintenance Tracker'), findsOneWidget);
         expect(find.text('Thenpandian Group - Maintenance Complaint Tracker'),
             findsOneWidget);
+        // Combined Overview tab (no standalone Zonal & Contacts or Site Master tabs)
+        expect(find.text('Overview'), findsOneWidget);
+        expect(find.text('Site View'), findsWidgets);
+        expect(find.text('Complaint Log'), findsOneWidget);
+        expect(find.text('Zonal & Contacts'), findsNothing);
+        expect(find.text('Site Master'), findsNothing);
         expect(find.text('Tamil Nadu'), findsWidgets);
 
-        final regionScroll = find.descendant(
-          of: find.byKey(const PageStorageKey<String>('div_tab_region')),
+        final overviewScroll = find.descendant(
+          of: find.byKey(const PageStorageKey<String>('div_tab_overview')),
           matching: find.byType(Scrollable),
         ).first;
         await tester.scrollUntilVisible(
-          find.text('Division 1'),
-          200,
-          scrollable: regionScroll,
+          find.text('Avadi'),
+          100,
+          scrollable: overviewScroll,
         );
-        expect(find.text('Division 1'), findsWidgets);
-
-        // Open Divisions sub-tab & verify KA Monthly Visit Rotation renders
-        await tester.tap(find.text('Divisions'));
-        await tester.pumpAndSettle();
         expect(find.text('Avadi'), findsOneWidget);
-        final divBodyScroll = find.descendant(
-          of: find.byKey(const PageStorageKey<String>('div_tab_divisions')),
-          matching: find.byType(Scrollable),
-        ).first;
         await tester.scrollUntilVisible(
           find.text('Nagasandra'),
-          200,
-          scrollable: divBodyScroll,
+          100,
+          scrollable: overviewScroll,
         );
         expect(find.text('Nagasandra'), findsOneWidget);
         await tester.scrollUntilVisible(
           find.text('Jan 2027'),
-          200,
-          scrollable: divBodyScroll,
+          100,
+          scrollable: overviewScroll,
         );
         expect(find.text('Jan 2027'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('Division 1'),
+          100,
+          scrollable: overviewScroll,
+        );
+        expect(find.text('Division 1'), findsWidgets);
+        await tester.scrollUntilVisible(
+          find.text('Site Contact Mapping (1)'),
+          100,
+          scrollable: overviewScroll,
+        );
+        expect(find.text('Site Contact Mapping (1)'), findsOneWidget);
+        expect(find.text('Mr. Murugan'), findsNothing);
 
         // Open Complaint Log -> Log new complaint -> verify immediate update
         await tester.ensureVisible(find.text('Complaint Log'));
@@ -755,13 +765,34 @@ void main() {
         expect(find.text('TPM-0002'), findsOneWidget);
         expect(find.text('Dispenser display dim at Avadi'), findsOneWidget);
 
-        // Open Zonal & Contacts -> verify live GSheet directory renders
-        await tester.ensureVisible(find.text('Zonal & Contacts'));
+        // Admin opens Settings -> Site Master
+        await tester.tap(find.byTooltip('Open Menu'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Zonal & Contacts'));
+        final settingsDrawerScroll = find.descendant(
+          of: find.byType(Drawer),
+          matching: find.byType(Scrollable),
+        ).first;
+        await tester.scrollUntilVisible(
+          find.text('Settings'),
+          100,
+          scrollable: settingsDrawerScroll,
+        );
+        await tester.ensureVisible(find.text('Settings'));
         await tester.pumpAndSettle();
-        expect(find.text('TN-II'), findsOneWidget);
-        expect(find.textContaining('Mr. Murugan'), findsWidgets);
+        await tester.tap(find.text('Settings'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Site Master'),
+          100,
+          scrollable: settingsDrawerScroll,
+        );
+        await tester.ensureVisible(find.text('Site Master'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Site Master'));
+        await tester.pumpAndSettle();
+        expect(find.text('Settings • Site Master'), findsOneWidget);
+        expect(find.text('GSheet Dropdown Reference Lists'), findsOneWidget);
+        expect(find.text('Avadi'), findsOneWidget);
       },
     );
 

@@ -3,31 +3,24 @@ import 'package:flutter/foundation.dart';
 import '../models/division_tracker_models.dart';
 import '../services/division_maintenance_service.dart';
 
-/// Sub-tabs mirroring the Google Sheet Maintenance Complaint Tracker sheets.
+/// Sub-tabs for the My Division Maintenance Complaint Tracker.
+/// Region, Divisions, and Division Contacts are combined in [overview].
+/// Site Master lives under `Settings > Site Master` (Admin-only).
 enum DivisionTrackerSection {
-  region,
-  divisions,
+  overview,
   siteView,
   complaintLog,
-  siteMaster,
-  zonalContacts,
 }
 
 extension DivisionTrackerSectionLabel on DivisionTrackerSection {
   String get label {
     switch (this) {
-      case DivisionTrackerSection.region:
-        return 'Region';
-      case DivisionTrackerSection.divisions:
-        return 'Divisions';
+      case DivisionTrackerSection.overview:
+        return 'Overview';
       case DivisionTrackerSection.siteView:
         return 'Site View';
       case DivisionTrackerSection.complaintLog:
         return 'Complaint Log';
-      case DivisionTrackerSection.siteMaster:
-        return 'Site Master';
-      case DivisionTrackerSection.zonalContacts:
-        return 'Zonal & Contacts';
     }
   }
 }
@@ -43,6 +36,7 @@ class DivisionProvider extends ChangeNotifier {
   TrackerSnapshot? _snapshot;
   bool _isAdmin = false;
   List<String> _allowedDivisions = const [];
+  List<String> _allowedDivisionSites = const [];
   bool _scopeConfigured = false;
   bool _isLoading = false;
   bool _isSaving = false;
@@ -52,7 +46,7 @@ class DivisionProvider extends ChangeNotifier {
   String _spreadsheetUrl = DivisionMaintenanceService.defaultSpreadsheetUrl;
   String? _error;
 
-  DivisionTrackerSection _activeSection = DivisionTrackerSection.region;
+  DivisionTrackerSection _activeSection = DivisionTrackerSection.overview;
 
   // Divisions section state
   String _selectedDivisionRegion = 'ALL';
@@ -89,10 +83,16 @@ class DivisionProvider extends ChangeNotifier {
 
   // Getters
   TrackerSnapshot? get snapshot => _snapshot;
+  List<TrackerSite> get allUnscopedSites =>
+      _rawSnapshot?.sites ?? _snapshot?.sites ?? const [];
   bool get isAdminScope => _isAdmin;
   List<String> get allowedDivisions => _allowedDivisions;
+  List<String> get allowedDivisionSites => _allowedDivisionSites;
   bool get hasNoAssignedDivisions =>
-      _scopeConfigured && !_isAdmin && _allowedDivisions.isEmpty;
+      _scopeConfigured &&
+      !_isAdmin &&
+      _allowedDivisions.isEmpty &&
+      _allowedDivisionSites.isEmpty;
   bool get isLoading => _isLoading;
   bool get isSaving => _isSaving;
   bool get hasLoaded => _hasLoaded;
@@ -208,29 +208,64 @@ class DivisionProvider extends ChangeNotifier {
     return _allowedDivisions.contains(clean);
   }
 
-  /// Applies the authenticated user's division access scope.
-  /// Admins always see all 8 divisions; non-admin users only see [allowedDivisions].
+  /// Only Admins and Division Leads (whose `allowedDivisions` includes [division])
+  /// may add, edit, or delete complaints. Zonal Heads assigned only via
+  /// `allowedDivisionSites` have strictly READ-ONLY (view) access.
+  bool canMutateDivision(String division) => canAccessDivision(division);
+
+  bool get canCreateComplaints =>
+      !_scopeConfigured || _isAdmin || _allowedDivisions.isNotEmpty;
+
+  bool canAccessSiteOrDivision({
+    required String division,
+    String? site,
+  }) {
+    if (!_scopeConfigured || _isAdmin) return true;
+    if (canAccessDivision(division)) return true;
+    final targetSite = (site ?? '').trim().toLowerCase();
+    if (targetSite.isEmpty) return false;
+    return _allowedDivisionSites.any(
+      (s) => s.trim().toLowerCase() == targetSite,
+    );
+  }
+
+  /// Applies the authenticated user's division & assigned-site access scope.
+  /// Admins always see all 8 divisions & all sites; non-admin users see the
+  /// UNION of [allowedDivisions] and [allowedDivisionSites].
   void applyAccessScope({
     required bool isAdmin,
     required List<String> allowedDivisions,
+    List<String> allowedDivisionSites = const [],
     bool notify = true,
   }) {
-    final normalized = <String>[];
-    final seen = <String>{};
+    final normalizedDivs = <String>[];
+    final seenDivs = <String>{};
     for (final raw in allowedDivisions) {
       final clean = raw.trim();
-      if (clean.isNotEmpty && seen.add(clean)) normalized.add(clean);
+      if (clean.isNotEmpty && seenDivs.add(clean)) normalizedDivs.add(clean);
     }
-    normalized.sort();
+    normalizedDivs.sort();
+
+    final normalizedSites = <String>[];
+    final seenSites = <String>{};
+    for (final raw in allowedDivisionSites) {
+      final clean = raw.trim();
+      if (clean.isNotEmpty && seenSites.add(clean.toLowerCase())) {
+        normalizedSites.add(clean);
+      }
+    }
+    normalizedSites.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
 
     final changed = !_scopeConfigured ||
         _isAdmin != isAdmin ||
-        !listEquals(_allowedDivisions, normalized);
+        !listEquals(_allowedDivisions, normalizedDivs) ||
+        !listEquals(_allowedDivisionSites, normalizedSites);
     if (!changed) return;
 
     _scopeConfigured = true;
     _isAdmin = isAdmin;
-    _allowedDivisions = List.unmodifiable(normalized);
+    _allowedDivisions = List.unmodifiable(normalizedDivs);
+    _allowedDivisionSites = List.unmodifiable(normalizedSites);
     _recomputeScopedSnapshot();
     if (notify) {
       notifyListeners();
@@ -246,10 +281,11 @@ class DivisionProvider extends ChangeNotifier {
     }
     if (!_scopeConfigured || _isAdmin) {
       _snapshot = raw;
-    } else if (_allowedDivisions.isEmpty) {
-      _snapshot = raw.filteredByDivisions(const []);
     } else {
-      _snapshot = raw.filteredByDivisions(_allowedDivisions);
+      _snapshot = raw.filteredByScope(
+        allowedDivisions: _allowedDivisions,
+        allowedSites: _allowedDivisionSites,
+      );
     }
     _invalidateCaches();
   }
@@ -321,8 +357,10 @@ class DivisionProvider extends ChangeNotifier {
     final siteName = payload['site']?.toString().trim() ?? '';
     final siteMeta = _snapshot?.findSiteByName(siteName) ??
         _rawSnapshot?.findSiteByName(siteName);
-    if (siteMeta != null && !canAccessDivision(siteMeta.division)) {
-      throw Exception('You do not have access to add complaints in ${siteMeta.division}.');
+    if (siteMeta != null && !canMutateDivision(siteMeta.division)) {
+      throw Exception(
+        'Assigned zonal sites are view-only. Only the division lead or admin can add complaints for ${siteMeta.site} (${siteMeta.division}).',
+      );
     }
     _isSaving = true;
     notifyListeners();
@@ -353,8 +391,10 @@ class DivisionProvider extends ChangeNotifier {
     );
     if (existing != null &&
         existing.id.isNotEmpty &&
-        !canAccessDivision(existing.division)) {
-      throw Exception('You do not have access to edit complaints in ${existing.division}.');
+        !canMutateDivision(existing.division)) {
+      throw Exception(
+        'Assigned zonal sites are view-only. Only the division lead or admin can edit complaints for ${existing.site} (${existing.division}).',
+      );
     }
     _isSaving = true;
     notifyListeners();
@@ -379,8 +419,10 @@ class DivisionProvider extends ChangeNotifier {
   }
 
   Future<void> deleteComplaint(TrackerComplaint complaint) async {
-    if (!canAccessDivision(complaint.division)) {
-      throw Exception('You do not have access to delete complaints in ${complaint.division}.');
+    if (!canMutateDivision(complaint.division)) {
+      throw Exception(
+        'Assigned zonal sites are view-only. Only the division lead or admin can delete complaints for ${complaint.site} (${complaint.division}).',
+      );
     }
     _isSaving = true;
     notifyListeners();
@@ -414,7 +456,7 @@ class DivisionProvider extends ChangeNotifier {
   void openRegion(String region) {
     _selectedDivisionRegion = region;
     _focusedDivision = null;
-    _activeSection = DivisionTrackerSection.divisions;
+    _activeSection = DivisionTrackerSection.overview;
     notifyListeners();
   }
 
@@ -425,7 +467,7 @@ class DivisionProvider extends ChangeNotifier {
       _selectedDivisionRegion = 'ALL';
     }
     _focusedDivision = division;
-    _activeSection = DivisionTrackerSection.divisions;
+    _activeSection = DivisionTrackerSection.overview;
     notifyListeners();
   }
 
@@ -569,6 +611,7 @@ class DivisionProvider extends ChangeNotifier {
     _snapshot = null;
     _isAdmin = false;
     _allowedDivisions = const [];
+    _allowedDivisionSites = const [];
     _scopeConfigured = false;
     _isLoading = false;
     _isSaving = false;
@@ -576,7 +619,7 @@ class DivisionProvider extends ChangeNotifier {
     _needsSetup = false;
     _setupMessage = null;
     _error = null;
-    _activeSection = DivisionTrackerSection.region;
+    _activeSection = DivisionTrackerSection.overview;
     _selectedDivisionRegion = 'ALL';
     _focusedDivision = null;
     _svRegion = 'All';

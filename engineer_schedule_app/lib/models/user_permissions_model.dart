@@ -188,14 +188,13 @@ class UserPermissions {
     AppTab.maintenanceNotes,
     AppTab.keepNotes,
     AppTab.schedule,
-    AppTab.zonalComplaints,
     AppTab.zonalCash,
     AppTab.divisionComplaints,
     AppTab.adminUsers,
   ];
 
   static bool canManageZonalSites(bool Function(AppTab) canView) =>
-      canView(AppTab.zonalComplaints) || canView(AppTab.zonalCash);
+      canView(AppTab.zonalCash);
 
   static bool canAccessSettingsSites(bool Function(AppTab) canView) =>
       canManageZonalSites(canView);

@@ -43,41 +43,50 @@ function hasTabPermission(
   return canDelete;
 }
 
-function normalizeAllowedDivisions(raw: unknown): string[] {
+function normalizeStringList(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
   const out: string[] = [];
   for (const item of raw) {
     const clean = String(item ?? "").trim();
-    if (clean && !seen.has(clean)) {
-      seen.add(clean);
+    const key = clean.toLowerCase();
+    if (clean && !seen.has(key)) {
+      seen.add(key);
       out.push(clean);
     }
   }
   return out;
 }
 
-function isDivisionAllowed(
+/**
+ * Only Admin or Division Leads (whose `allowed_divisions` contains `division`)
+ * may add, edit, or delete complaints. Zonal Heads assigned only via
+ * `allowed_division_sites` have strictly READ-ONLY (view) access.
+ */
+function canMutateDivision(
   role: string,
   allowedDivisions: string[],
   division: string,
 ): boolean {
   if (role === "admin") return true;
-  const target = String(division ?? "").trim();
-  if (!target) return false;
-  return allowedDivisions.includes(target);
+  const divTarget = String(division ?? "").trim();
+  return divTarget.length > 0 && allowedDivisions.includes(divTarget);
 }
 
-function filterSnapshotByDivisions(
+function filterSnapshotByScope(
   rawData: unknown,
   role: string,
   allowedDivisions: string[],
+  allowedSites: string[],
 ): unknown {
   if (role === "admin" || !rawData || typeof rawData !== "object") {
     return rawData;
   }
   const data = rawData as Record<string, unknown>;
-  const allowedSet = new Set(allowedDivisions);
+  const allowedDivSet = new Set(allowedDivisions);
+  const allowedSiteSet = new Set(
+    allowedSites.map((s) => s.trim().toLowerCase()).filter(Boolean),
+  );
 
   const asArr = (v: unknown): Array<Record<string, unknown>> =>
     Array.isArray(v)
@@ -86,18 +95,29 @@ function filterSnapshotByDivisions(
         )
       : [];
 
+  const matchesSiteOrDiv = (division: unknown, site: unknown): boolean => {
+    const d = String(division ?? "").trim();
+    const s = String(site ?? "").trim().toLowerCase();
+    return (d.length > 0 && allowedDivSet.has(d)) ||
+      (s.length > 0 && allowedSiteSet.has(s));
+  };
+
   const sites = asArr(data["sites"]).filter((s) =>
-    allowedSet.has(String(s["division"] ?? "").trim())
-  );
-  const divisions = asArr(data["divisions"]).filter((d) =>
-    allowedSet.has(String(d["division"] ?? "").trim())
+    matchesSiteOrDiv(s["division"], s["site"])
   );
 
+  const effectiveDivisions = new Set<string>(allowedDivisions);
   const allowedRegions = new Set<string>();
   for (const s of sites) {
+    const d = String(s["division"] ?? "").trim();
     const r = String(s["region"] ?? "").trim();
+    if (d) effectiveDivisions.add(d);
     if (r) allowedRegions.add(r);
   }
+
+  const divisions = asArr(data["divisions"]).filter((d) =>
+    effectiveDivisions.has(String(d["division"] ?? "").trim())
+  );
   for (const d of divisions) {
     const r = String(d["region"] ?? "").trim();
     if (r) allowedRegions.add(r);
@@ -107,16 +127,16 @@ function filterSnapshotByDivisions(
     allowedRegions.has(String(r["region"] ?? "").trim())
   );
   const kaRotation = asArr(data["kaRotation"]).filter((k) =>
-    allowedSet.has(String(k["division"] ?? "").trim())
+    effectiveDivisions.has(String(k["division"] ?? "").trim())
   );
   const complaints = asArr(data["complaints"]).filter((c) =>
-    allowedSet.has(String(c["division"] ?? "").trim())
+    matchesSiteOrDiv(c["division"], c["site"])
   );
   const divisionLeads = asArr(data["divisionLeads"]).filter((l) =>
-    allowedSet.has(String(l["division"] ?? "").trim())
+    effectiveDivisions.has(String(l["division"] ?? "").trim())
   );
   const siteContactMatrix = asArr(data["siteContactMatrix"]).filter((m) =>
-    allowedSet.has(String(m["division"] ?? "").trim())
+    matchesSiteOrDiv(m["division"], m["trackerSite"])
   );
 
   const rawDropdowns =
@@ -125,11 +145,11 @@ function filterSnapshotByDivisions(
       : {};
   const dropdowns: Record<string, unknown> = {
     ...rawDropdowns,
-    divisions: allowedDivisions,
+    divisions: Array.from(effectiveDivisions),
     regions: Array.from(allowedRegions),
   };
 
-  const hasDivision8 = allowedSet.has("Division 8");
+  const hasDivision8 = effectiveDivisions.has("Division 8");
 
   return {
     ...data,
@@ -164,11 +184,11 @@ function findSiteDivision(
   return null;
 }
 
-function findComplaintDivision(
+function findComplaintMeta(
   dashboardData: unknown,
   complaintId: string,
   rowNum?: number,
-): string | null {
+): { division: string; site: string } | null {
   if (!dashboardData || typeof dashboardData !== "object") return null;
   const list = (dashboardData as Record<string, unknown>)["complaints"];
   if (!Array.isArray(list)) return null;
@@ -179,7 +199,10 @@ function findComplaintDivision(
     const cId = String(c["id"] ?? "").trim().toLowerCase();
     const cRow = Number(c["row"] ?? 0);
     if ((idTarget && cId === idTarget) || (rowNum && rowNum > 0 && cRow === rowNum)) {
-      return String(c["division"] ?? "").trim();
+      return {
+        division: String(c["division"] ?? "").trim(),
+        site: String(c["site"] ?? "").trim(),
+      };
     }
   }
   return null;
@@ -325,7 +348,7 @@ Deno.serve(async (req: Request) => {
     const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
     const { data: profile, error: profErr } = await supabaseAdmin
       .from("profiles")
-      .select("role, permissions, allowed_divisions")
+      .select("role, permissions, allowed_divisions, allowed_division_sites")
       .eq("id", user.id)
       .single();
 
@@ -335,8 +358,11 @@ Deno.serve(async (req: Request) => {
 
     const role = String(profile.role ?? "user");
     const permissions = profile.permissions as Record<string, unknown> | null;
-    const allowedDivisions = normalizeAllowedDivisions(
+    const allowedDivisions = normalizeStringList(
       (profile as Record<string, unknown>)["allowed_divisions"],
+    );
+    const allowedSites = normalizeStringList(
+      (profile as Record<string, unknown>)["allowed_division_sites"],
     );
 
     let body: Record<string, unknown> = {};
@@ -443,7 +469,12 @@ Deno.serve(async (req: Request) => {
       const result = await callAppsScript(webappUrl, "GET", "dashboard");
       return jsonResponse({
         ok: true,
-        data: filterSnapshotByDivisions(result.data, role, allowedDivisions),
+        data: filterSnapshotByScope(
+          result.data,
+          role,
+          allowedDivisions,
+          allowedSites,
+        ),
       });
     }
 
@@ -466,7 +497,11 @@ Deno.serve(async (req: Request) => {
       if (role !== "admin") {
         if (allowedDivisions.length === 0) {
           return jsonResponse(
-            { ok: false, error: "No divisions are assigned to your account." },
+            {
+              ok: false,
+              error:
+                "Assigned zonal sites are view-only. Only the division lead or admin can add or edit complaints.",
+            },
             403,
           );
         }
@@ -474,19 +509,27 @@ Deno.serve(async (req: Request) => {
         if (action === "addComplaint") {
           const siteName = String(payload["site"] ?? "").trim();
           const targetDivision = findSiteDivision(snapshot.data, siteName);
-          if (!targetDivision || !isDivisionAllowed(role, allowedDivisions, targetDivision)) {
+          if (!targetDivision || !canMutateDivision(role, allowedDivisions, targetDivision)) {
             return jsonResponse(
-              { ok: false, error: "You do not have access to add complaints in this division." },
+              {
+                ok: false,
+                error:
+                  "Assigned zonal sites are view-only. Only the division lead or admin can add complaints in this division.",
+              },
               403,
             );
           }
         } else {
           const complaintId = String(payload["id"] ?? "").trim();
           const rowNum = payload["row"] !== undefined ? Number(payload["row"]) : undefined;
-          const existingDivision = findComplaintDivision(snapshot.data, complaintId, rowNum);
-          if (!existingDivision || !isDivisionAllowed(role, allowedDivisions, existingDivision)) {
+          const existingMeta = findComplaintMeta(snapshot.data, complaintId, rowNum);
+          if (!existingMeta || !canMutateDivision(role, allowedDivisions, existingMeta.division)) {
             return jsonResponse(
-              { ok: false, error: "You do not have access to edit complaints in this division." },
+              {
+                ok: false,
+                error:
+                  "Assigned zonal sites are view-only. Only the division lead or admin can edit complaints in this division.",
+              },
               403,
             );
           }
@@ -494,9 +537,12 @@ Deno.serve(async (req: Request) => {
             const nextSite = String(payload["site"] ?? "").trim();
             if (nextSite) {
               const nextDivision = findSiteDivision(snapshot.data, nextSite);
-              if (!nextDivision || !isDivisionAllowed(role, allowedDivisions, nextDivision)) {
+              if (!nextDivision || !canMutateDivision(role, allowedDivisions, nextDivision)) {
                 return jsonResponse(
-                  { ok: false, error: "You cannot move a complaint to an unassigned division." },
+                  {
+                    ok: false,
+                    error: "You cannot move a complaint outside your assigned division(s).",
+                  },
                   403,
                 );
               }
@@ -528,17 +574,25 @@ Deno.serve(async (req: Request) => {
       if (role !== "admin") {
         if (allowedDivisions.length === 0) {
           return jsonResponse(
-            { ok: false, error: "No divisions are assigned to your account." },
+            {
+              ok: false,
+              error:
+                "Assigned zonal sites are view-only. Only the division lead or admin can delete complaints.",
+            },
             403,
           );
         }
         const snapshot = await callAppsScript(webappUrl, "GET", "dashboard");
         const complaintId = String(payload["id"] ?? "").trim();
         const rowNum = payload["row"] !== undefined ? Number(payload["row"]) : undefined;
-        const existingDivision = findComplaintDivision(snapshot.data, complaintId, rowNum);
-        if (!existingDivision || !isDivisionAllowed(role, allowedDivisions, existingDivision)) {
+        const existingMeta = findComplaintMeta(snapshot.data, complaintId, rowNum);
+        if (!existingMeta || !canMutateDivision(role, allowedDivisions, existingMeta.division)) {
           return jsonResponse(
-            { ok: false, error: "You do not have access to delete complaints in this division." },
+            {
+              ok: false,
+              error:
+                "Assigned zonal sites are view-only. Only the division lead or admin can delete complaints in this division.",
+            },
             403,
           );
         }

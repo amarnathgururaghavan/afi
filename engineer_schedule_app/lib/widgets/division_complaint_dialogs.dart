@@ -12,6 +12,7 @@ class TrackerComplaintCard extends StatelessWidget {
   final TrackerComplaint complaint;
   final bool canEdit;
   final bool canDelete;
+  final bool readOnlyBadge;
   final VoidCallback? onUpdate;
   final VoidCallback? onDelete;
 
@@ -20,6 +21,7 @@ class TrackerComplaintCard extends StatelessWidget {
     required this.complaint,
     this.canEdit = false,
     this.canDelete = false,
+    this.readOnlyBadge = false,
     this.onUpdate,
     this.onDelete,
   });
@@ -253,6 +255,43 @@ class TrackerComplaintCard extends StatelessWidget {
                   ),
               ],
             ),
+          ] else if (readOnlyBadge) ...[
+            const Divider(height: 16, color: AppColors.silverLight),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceSilver,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: AppColors.silverBorder),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.visibility_outlined,
+                        size: 13,
+                        color: AppColors.textSecondary,
+                      ),
+                      SizedBox(width: 4),
+                      Text(
+                        'View Only (Zonal)',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ],
         ],
       ),
@@ -303,10 +342,17 @@ Future<void> showLogComplaintDialog(
   String? initialSite,
 }) async {
   final snap = provider.snapshot;
-  if (snap == null || snap.sites.isEmpty) {
+  final writableSites = snap == null
+      ? const <TrackerSite>[]
+      : snap.sites
+          .where((s) => provider.canMutateDivision(s.division))
+          .toList();
+  if (snap == null || writableSites.isEmpty) {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Site Master data is not loaded yet.'),
+        content: Text(
+          'No editable division sites available. Assigned zonal sites are view-only.',
+        ),
         backgroundColor: AppColors.error,
       ),
     );
@@ -318,6 +364,7 @@ Future<void> showLogComplaintDialog(
     builder: (_) => _LogComplaintDialog(
       provider: provider,
       snap: snap,
+      writableSites: writableSites,
       messenger: messenger,
       initialSite: initialSite,
     ),
@@ -327,12 +374,14 @@ Future<void> showLogComplaintDialog(
 class _LogComplaintDialog extends StatefulWidget {
   final DivisionProvider provider;
   final TrackerSnapshot snap;
+  final List<TrackerSite> writableSites;
   final ScaffoldMessengerState messenger;
   final String? initialSite;
 
   const _LogComplaintDialog({
     required this.provider,
     required this.snap,
+    required this.writableSites,
     required this.messenger,
     this.initialSite,
   });
@@ -369,17 +418,24 @@ class _LogComplaintDialogState extends State<_LogComplaintDialog> {
   @override
   void initState() {
     super.initState();
-    regions = snap.sites
+    regions = widget.writableSites
         .map((s) => s.region)
         .where((r) => r.isNotEmpty)
         .toSet()
         .toList();
     if (regions.isEmpty) regions.addAll(dropdowns.regions);
 
-    TrackerSite? prefillSite = widget.initialSite != null
-        ? snap.findSiteByName(widget.initialSite!)
-        : null;
-    prefillSite ??= snap.sites.first;
+    TrackerSite? prefillSite;
+    if (widget.initialSite != null) {
+      final candidate = widget.initialSite!.trim().toLowerCase();
+      for (final s in widget.writableSites) {
+        if (s.site.toLowerCase() == candidate) {
+          prefillSite = s;
+          break;
+        }
+      }
+    }
+    prefillSite ??= widget.writableSites.first;
 
     selectedRegion =
         prefillSite.region.isNotEmpty ? prefillSite.region : regions.first;
@@ -416,7 +472,7 @@ class _LogComplaintDialogState extends State<_LogComplaintDialog> {
   }
 
   List<String> divisionsFor(String region) {
-    final divs = snap.sites
+    final divs = widget.writableSites
         .where((s) => s.region == region)
         .map((s) => s.division)
         .where((d) => d.isNotEmpty)
@@ -427,7 +483,7 @@ class _LogComplaintDialogState extends State<_LogComplaintDialog> {
   }
 
   List<String> sitesFor(String region, String division) {
-    return snap.sites
+    return widget.writableSites
         .where((s) => s.region == region && s.division == division)
         .map((s) => s.site)
         .toList();

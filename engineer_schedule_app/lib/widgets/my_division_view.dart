@@ -10,8 +10,9 @@ import 'division_complaint_dialogs.dart';
 
 /// "My Division" view — powered live by Google Sheet
 /// "Thenpandian Group - Maintenance Complaint Tracker" (`D:\Maintenance`).
-/// Includes Region overview, Divisions (TN/KA/TG + KA Rotation),
-/// Site View, Complaint Log, Site Master, and Zonal & Contacts directory.
+/// Combines Region, Divisions (TN/KA/TG + KA Rotation), and Division Contacts
+/// inside `Overview`, alongside `Site View` and `Complaint Log`.
+/// Admin-only `Site Master` lives under `Settings > Site Master`.
 class MyDivisionView extends StatefulWidget {
   const MyDivisionView({super.key});
 
@@ -21,8 +22,6 @@ class MyDivisionView extends StatefulWidget {
 
 class _MyDivisionViewState extends State<MyDivisionView> {
   final TextEditingController _logSearchCtrl = TextEditingController();
-  final TextEditingController _masterSearchCtrl = TextEditingController();
-  final TextEditingController _contactsSearchCtrl = TextEditingController();
 
   @override
   void initState() {
@@ -34,6 +33,7 @@ class _MyDivisionViewState extends State<MyDivisionView> {
       division.applyAccessScope(
         isAdmin: auth.isAdmin,
         allowedDivisions: auth.profile?.allowedDivisions ?? const [],
+        allowedDivisionSites: auth.profile?.allowedDivisionSites ?? const [],
         notify: false,
       );
       division.initialize();
@@ -43,8 +43,6 @@ class _MyDivisionViewState extends State<MyDivisionView> {
   @override
   void dispose() {
     _logSearchCtrl.dispose();
-    _masterSearchCtrl.dispose();
-    _contactsSearchCtrl.dispose();
     super.dispose();
   }
 
@@ -111,21 +109,25 @@ class _MyDivisionViewState extends State<MyDivisionView> {
     final canEdit = auth.canEdit(AppTab.divisionComplaints);
     final canDelete = auth.canDelete(AppTab.divisionComplaints);
     final allowedDivisions = auth.profile?.allowedDivisions ?? const [];
+    final allowedDivisionSites = auth.profile?.allowedDivisionSites ?? const [];
     final isAdmin = auth.isAdmin;
 
     return Consumer<DivisionProvider>(
       builder: (context, division, _) {
-        // Keep provider division scope synced with authenticated user profile
+        // Keep provider division & site scope synced with authenticated user profile
         // without calling notifyListeners synchronously during build.
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
           division.applyAccessScope(
             isAdmin: isAdmin,
             allowedDivisions: allowedDivisions,
+            allowedDivisionSites: allowedDivisionSites,
           );
         });
 
-        if (!isAdmin && allowedDivisions.isEmpty) {
+        if (!isAdmin &&
+            allowedDivisions.isEmpty &&
+            allowedDivisionSites.isEmpty) {
           return _buildNoDivisionsAssignedView();
         }
 
@@ -203,7 +205,7 @@ class _MyDivisionViewState extends State<MyDivisionView> {
                 ),
                 const SizedBox(height: 14),
                 Text(
-                  'No Divisions Assigned',
+                  'No Divisions or Sites Assigned',
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
@@ -213,7 +215,7 @@ class _MyDivisionViewState extends State<MyDivisionView> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Your account currently has no maintenance divisions assigned (Division 1–8). Contact an administrator to assign your division access.',
+                  'Your account currently has no maintenance divisions or sites assigned. Contact an administrator to assign access in Admin • Users.',
                   style: TextStyle(
                     fontSize: 13,
                     color: AppColors.textSecondary,
@@ -273,7 +275,7 @@ class _MyDivisionViewState extends State<MyDivisionView> {
                 const SizedBox(height: 8),
                 Text(
                   division.setupMessage ??
-                      'Connect "Thenpandian Group - Maintenance Complaint Tracker" Google Sheet to load live Region, Divisions, Site Master, Zonal & Contacts, and Complaint Log data.',
+                      'Connect "Thenpandian Group - Maintenance Complaint Tracker" Google Sheet to load live Region, Divisions, Site Master, and Complaint Log data.',
                   style: const TextStyle(
                     fontSize: 13,
                     color: AppColors.textSecondary,
@@ -433,7 +435,7 @@ class _MyDivisionViewState extends State<MyDivisionView> {
                   color: AppColors.silverDark,
                   onPressed: () => showConnectGSheetDialog(context, division),
                 ),
-              if (canEdit)
+              if (canEdit && division.canCreateComplaints)
                 FilledButton.icon(
                   onPressed: () => showLogComplaintDialog(context, division),
                   icon: const Icon(Icons.add_rounded, size: 16),
@@ -496,28 +498,22 @@ class _MyDivisionViewState extends State<MyDivisionView> {
     required bool canDelete,
   }) {
     switch (division.activeSection) {
-      case DivisionTrackerSection.region:
-        return _buildRegionTab(context, division, snap, canEdit);
-      case DivisionTrackerSection.divisions:
-        return _buildDivisionsTab(context, division, snap, canEdit);
+      case DivisionTrackerSection.overview:
+        return _buildOverviewTab(context, division, snap, canEdit);
       case DivisionTrackerSection.siteView:
         return _buildSiteViewTab(
             context, division, snap, canEdit, canDelete);
       case DivisionTrackerSection.complaintLog:
         return _buildComplaintLogTab(
             context, division, snap, canEdit, canDelete);
-      case DivisionTrackerSection.siteMaster:
-        return _buildSiteMasterTab(context, division, snap, canEdit);
-      case DivisionTrackerSection.zonalContacts:
-        return _buildZonalContactsTab(context, division, snap);
     }
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // 1. REGION OVERVIEW TAB
+  // 1. COMBINED OVERVIEW TAB (REGION + DIVISIONS + DIVISION CONTACTS)
   // ═══════════════════════════════════════════════════════════════════════════
 
-  Widget _buildRegionTab(
+  Widget _buildOverviewTab(
     BuildContext context,
     DivisionProvider division,
     TrackerSnapshot snap,
@@ -525,10 +521,34 @@ class _MyDivisionViewState extends State<MyDivisionView> {
   ) {
     final overall = snap.overallCounts;
     final regionSummaries = division.regionSummaries;
-    final divSummaries = snap.computeDivisionSummaries();
+    final regionChoices = [
+      'ALL',
+      ...snap.regionsMeta.map((r) => r.region),
+      ...snap.dropdowns.regions,
+    ].where((r) => r.isNotEmpty).toSet().toList();
+    final selectedReg = regionChoices.contains(division.selectedDivisionRegion)
+        ? division.selectedDivisionRegion
+        : 'ALL';
+    final divisions = selectedReg == 'ALL'
+        ? snap.computeDivisionSummaries()
+        : snap.computeDivisionSummaries(region: selectedReg);
+    final showKaRotation =
+        (selectedReg == 'ALL' || selectedReg == 'Karnataka') &&
+            snap.kaRotation.isNotEmpty;
+    final showTgNote =
+        (selectedReg == 'ALL' || selectedReg == 'Telangana') &&
+            snap.tgNote.isNotEmpty;
+    final leads = snap.divisionLeads.where((l) {
+      if (selectedReg == 'ALL') return true;
+      return l.region.isEmpty || l.region == selectedReg;
+    }).toList();
+    final matrix = snap.siteContactMatrix.where((m) {
+      if (selectedReg == 'ALL') return true;
+      return m.stateRegion.isEmpty || m.stateRegion == selectedReg;
+    }).toList();
 
     return ListView(
-      key: const PageStorageKey('div_tab_region'),
+      key: const PageStorageKey('div_tab_overview'),
       padding: const EdgeInsets.all(14),
       children: [
         _SectionLabel('OVERALL MAINTENANCE COMPLAINT STATUS'),
@@ -560,7 +580,7 @@ class _MyDivisionViewState extends State<MyDivisionView> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            if (canEdit)
+            if (canEdit && division.canCreateComplaints)
               FilledButton.icon(
                 onPressed: () => showLogComplaintDialog(context, division),
                 icon: const Icon(Icons.add_circle_outline_rounded, size: 16),
@@ -583,195 +603,93 @@ class _MyDivisionViewState extends State<MyDivisionView> {
           ],
         ),
         const SizedBox(height: 18),
-        _SectionLabel('1. SELECT REGION'),
+        _SectionLabel('1. REGIONS'),
         const SizedBox(height: 8),
         for (final r in regionSummaries) ...[
-          Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: const BorderSide(color: AppColors.silverLight),
-            ),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => division.openRegion(r.region),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+          Builder(
+            builder: (context) {
+              final isSelected = selectedReg == r.region;
+              return Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(
+                    color: isSelected
+                        ? AppColors.primary
+                        : AppColors.silverLight,
+                    width: isSelected ? 1.6 : 1,
+                  ),
+                ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => division.setSelectedDivisionRegion(
+                    isSelected ? 'ALL' : r.region,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                r.region,
-                                style: const TextStyle(
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              if (r.divisionsCovered.isNotEmpty)
-                                Text(
-                                  r.divisionsCovered,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.textSecondary,
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    r.region,
+                                    style: const TextStyle(
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
                                   ),
-                                ),
-                            ],
-                          ),
+                                  if (r.divisionsCovered.isNotEmpty)
+                                    Text(
+                                      r.divisionsCovered,
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.textSecondary,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            FilledButton.tonalIcon(
+                              onPressed: () => division.setSelectedDivisionRegion(
+                                isSelected ? 'ALL' : r.region,
+                              ),
+                              icon: Icon(
+                                isSelected
+                                    ? Icons.check_circle_rounded
+                                    : Icons.filter_list_rounded,
+                                size: 15,
+                              ),
+                              label: Text('${r.counts.siteCount} Sites'),
+                              style: FilledButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                backgroundColor: isSelected
+                                    ? AppColors.primary
+                                    : AppColors.forestMint,
+                                foregroundColor: isSelected
+                                    ? Colors.white
+                                    : AppColors.primaryDark,
+                              ),
+                            ),
+                          ],
                         ),
-                        FilledButton.tonalIcon(
-                          onPressed: () => division.openRegion(r.region),
-                          icon: const Icon(Icons.arrow_forward_rounded, size: 15),
-                          label: Text('${r.counts.siteCount} Sites'),
-                          style: FilledButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            backgroundColor: AppColors.forestMint,
-                            foregroundColor: AppColors.primaryDark,
-                          ),
-                        ),
+                        const SizedBox(height: 10),
+                        _CountsPillRow(counts: r.counts, includeClosure: true),
                       ],
                     ),
-                    const SizedBox(height: 10),
-                    _CountsPillRow(counts: r.counts, includeClosure: true),
-                  ],
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ],
-        const SizedBox(height: 12),
-        _SectionLabel('2. DIVISION-WISE COMPLAINT STATUS'),
+        const SizedBox(height: 14),
+        _SectionLabel('2. DIVISIONS & SITES'),
         const SizedBox(height: 8),
-        for (final d in divSummaries) ...[
-          Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: const BorderSide(color: AppColors.silverLight),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          d.division,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          [
-                            if (d.region.isNotEmpty) d.region,
-                            if (d.area.isNotEmpty) d.area,
-                            if (d.inCharge.isNotEmpty) d.inCharge,
-                          ].join(' • '),
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        '${d.counts.siteCount} Sites',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  _CountsPillRow(counts: d.counts),
-                  const SizedBox(height: 8),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: () => division.openDivisionSites(
-                          d.division,
-                          region: d.region,
-                        ),
-                        icon: const Icon(Icons.location_on_outlined, size: 15),
-                        label: const Text('Go to Sites'),
-                        style: OutlinedButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton.tonalIcon(
-                        onPressed: () => division.openDivisionLog(
-                          d.division,
-                          region: d.region,
-                        ),
-                        icon: const Icon(Icons.list_alt_rounded, size: 15),
-                        label: const Text('Division Log'),
-                        style: FilledButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          backgroundColor: AppColors.forestMint,
-                          foregroundColor: AppColors.primaryDark,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // 2. DIVISIONS TAB (TN / KA / TG + KA ROTATION)
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  Widget _buildDivisionsTab(
-    BuildContext context,
-    DivisionProvider division,
-    TrackerSnapshot snap,
-    bool canEdit,
-  ) {
-    final regionChoices = [
-      'ALL',
-      ...snap.regionsMeta.map((r) => r.region),
-      ...snap.dropdowns.regions,
-    ].where((r) => r.isNotEmpty).toSet().toList();
-
-    final selectedReg = division.selectedDivisionRegion;
-    final divisions = division.divisionSummariesForSelectedRegion();
-    final showKaRotation =
-        (selectedReg == 'ALL' || selectedReg == 'Karnataka') &&
-            snap.kaRotation.isNotEmpty;
-    final showTgNote =
-        (selectedReg == 'ALL' || selectedReg == 'Telangana') &&
-            snap.tgNote.isNotEmpty;
-
-    return ListView(
-      key: const PageStorageKey('div_tab_divisions'),
-      padding: const EdgeInsets.all(14),
-      children: [
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
@@ -897,6 +815,120 @@ class _MyDivisionViewState extends State<MyDivisionView> {
               ),
             ),
           ),
+        ],
+        if (leads.isNotEmpty || matrix.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          _SectionLabel('3. DIVISION LEADS & SITE CONTACTS'),
+          const SizedBox(height: 8),
+          for (final l in leads)
+            Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: const BorderSide(color: AppColors.silverLight),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AppColors.forestMint,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            l.division,
+                            style: TextStyle(
+                              color: AppColors.primaryDark,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${l.divisionLead} (${l.region})',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                        ),
+                        if (l.statusMode.isNotEmpty)
+                          Text(
+                            l.statusMode,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (l.areaScope.isNotEmpty) ...[
+                      const SizedBox(height: 5),
+                      Text(
+                        l.areaScope,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ],
+                    if (l.remarks.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Zones: ${l.remarks}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          if (matrix.isNotEmpty)
+            Card(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: const BorderSide(color: AppColors.silverLight),
+              ),
+              child: ExpansionTile(
+                key: const PageStorageKey('div_overview_contact_mapping'),
+                title: Text(
+                  'Site Contact Mapping (${matrix.length})',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                children: [
+                  for (final m in matrix)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        m.trackerSite.isNotEmpty ? m.trackerSite : m.aldsRoSite,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '${m.division} (${m.divisionLead})'
+                        '${m.zone.isNotEmpty ? " • Zone: ${m.zone}" : ""}',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                    ),
+                ],
+              ),
+            ),
         ],
       ],
     );
@@ -1028,7 +1060,10 @@ class _MyDivisionViewState extends State<MyDivisionView> {
                         site: siteSummaries[i].site.site,
                       ),
                     ),
-                    if (canEdit)
+                    if (canEdit &&
+                        division.canMutateDivision(
+                          siteSummaries[i].site.division,
+                        ))
                       IconButton(
                         icon: Icon(
                           Icons.add_circle_outline_rounded,
@@ -1271,8 +1306,10 @@ class _MyDivisionViewState extends State<MyDivisionView> {
           for (final c in matching) ...[
             TrackerComplaintCard(
               complaint: c,
-              canEdit: canEdit && division.canAccessDivision(c.division),
-              canDelete: canDelete && division.canAccessDivision(c.division),
+              canEdit: canEdit && division.canMutateDivision(c.division),
+              canDelete: canDelete && division.canMutateDivision(c.division),
+              readOnlyBadge: !division.isAdminScope &&
+                  !division.canMutateDivision(c.division),
               onUpdate: () => showUpdateComplaintDialog(context, division, c),
               onDelete: () => _confirmDeleteComplaint(context, division, c),
             ),
@@ -1434,8 +1471,10 @@ class _MyDivisionViewState extends State<MyDivisionView> {
           for (final c in matching) ...[
             TrackerComplaintCard(
               complaint: c,
-              canEdit: canEdit && division.canAccessDivision(c.division),
-              canDelete: canDelete && division.canAccessDivision(c.division),
+              canEdit: canEdit && division.canMutateDivision(c.division),
+              canDelete: canDelete && division.canMutateDivision(c.division),
+              readOnlyBadge: !division.isAdminScope &&
+                  !division.canMutateDivision(c.division),
               onUpdate: () => showUpdateComplaintDialog(context, division, c),
               onDelete: () => _confirmDeleteComplaint(context, division, c),
             ),
@@ -1445,426 +1484,6 @@ class _MyDivisionViewState extends State<MyDivisionView> {
     );
   }
 
-  // ═══════════════════════════════════════════════════════════════════════════
-  // 5. SITE MASTER TAB
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  Widget _buildSiteMasterTab(
-    BuildContext context,
-    DivisionProvider division,
-    TrackerSnapshot snap,
-    bool canEdit,
-  ) {
-    final q = division.masterSearchQuery.trim().toLowerCase();
-    final filtered = snap.sites.where((s) {
-      if (division.masterRegionFilter != 'All' &&
-          s.region != division.masterRegionFilter) {
-        return false;
-      }
-      if (division.masterDivisionFilter != 'All' &&
-          s.division != division.masterDivisionFilter) {
-        return false;
-      }
-      if (q.isNotEmpty) {
-        return s.site.toLowerCase().contains(q) ||
-            s.division.toLowerCase().contains(q) ||
-            s.region.toLowerCase().contains(q) ||
-            s.inCharge.toLowerCase().contains(q) ||
-            s.area.toLowerCase().contains(q);
-      }
-      return true;
-    }).toList();
-
-    final dd = snap.dropdowns;
-
-    return ListView(
-      key: const PageStorageKey('div_tab_site_master'),
-      padding: const EdgeInsets.all(14),
-      children: [
-        Card(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: AppColors.silverLight),
-          ),
-          child: ExpansionTile(
-            title: const Text(
-              'GSheet Dropdown Reference Lists',
-              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-            ),
-            subtitle: const Text(
-              'Live reference lists synced from Site Master sheet',
-              style: TextStyle(fontSize: 11.5),
-            ),
-            childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-            children: [
-              _ReferenceListRow('Regions', dd.regions),
-              _ReferenceListRow('Divisions', dd.divisions),
-              _ReferenceListRow('Statuses', dd.statuses),
-              _ReferenceListRow('Departments', dd.departments),
-              _ReferenceListRow('Priorities', dd.priorities),
-              _ReferenceListRow('Brands', dd.brands),
-              _ReferenceListRow('Attended By', dd.attendedByList),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _masterSearchCtrl,
-          onChanged: (v) => division.setMasterFilters(searchQuery: v),
-          decoration: InputDecoration(
-            hintText: 'Search Site Master by site, region, division, in-charge...',
-            prefixIcon: const Icon(Icons.search_rounded, size: 18),
-            filled: true,
-            fillColor: Colors.white,
-            isDense: true,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: AppColors.silverLight),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            _CompactDropdown(
-              value: division.masterRegionFilter,
-              items: ['All', ...dd.regions],
-              prefix: 'Region',
-              onChanged: (v) => division.setMasterFilters(region: v),
-            ),
-            _CompactDropdown(
-              value: division.masterDivisionFilter,
-              items: ['All', ...dd.divisions],
-              prefix: 'Div',
-              onChanged: (v) => division.setMasterFilters(division: v),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        _SectionLabel('SITE MASTER (${filtered.length} OF ${snap.sites.length})'),
-        const SizedBox(height: 8),
-        for (final s in filtered)
-          Card(
-            margin: const EdgeInsets.only(bottom: 8),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-              side: const BorderSide(color: AppColors.silverLight),
-            ),
-            child: ListTile(
-              dense: true,
-              leading: CircleAvatar(
-                radius: 15,
-                backgroundColor: AppColors.forestMint,
-                child: Text(
-                  s.sNo.isEmpty ? '•' : s.sNo,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.primaryDark,
-                  ),
-                ),
-              ),
-              title: Text(
-                s.site,
-                style: const TextStyle(
-                    fontWeight: FontWeight.w700, fontSize: 13.5),
-              ),
-              subtitle: Text(
-                '${s.region} • ${s.division} (${s.area}) • ${s.inCharge}',
-                style: const TextStyle(fontSize: 11.5),
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    icon: Icon(Icons.visibility_outlined,
-                        size: 18, color: AppColors.primary),
-                    tooltip: 'Open Site View',
-                    onPressed: () => division.openSiteView(site: s.site),
-                  ),
-                  if (canEdit)
-                    IconButton(
-                      icon: Icon(Icons.add_circle_outline_rounded,
-                          size: 19, color: AppColors.success),
-                      tooltip: 'Log Complaint',
-                      onPressed: () => showLogComplaintDialog(
-                        context,
-                        division,
-                        initialSite: s.site,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // 6. ZONAL & CONTACTS DIRECTORY TAB
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  Widget _buildZonalContactsTab(
-    BuildContext context,
-    DivisionProvider division,
-    TrackerSnapshot snap,
-  ) {
-    final q = division.contactsSearchQuery.trim().toLowerCase();
-    final sub = division.contactsSubView;
-
-    final zones = snap.zonalDirectory.where((z) {
-      if (q.isEmpty) return true;
-      return z.zone.toLowerCase().contains(q) ||
-          z.state.toLowerCase().contains(q) ||
-          z.zonalHead.toLowerCase().contains(q) ||
-          z.sitesCovered.toLowerCase().contains(q) ||
-          z.maintenanceDivisions.toLowerCase().contains(q);
-    }).toList();
-
-    final leads = snap.divisionLeads.where((l) {
-      if (q.isEmpty) return true;
-      return l.division.toLowerCase().contains(q) ||
-          l.divisionLead.toLowerCase().contains(q) ||
-          l.region.toLowerCase().contains(q) ||
-          l.areaScope.toLowerCase().contains(q) ||
-          l.remarks.toLowerCase().contains(q);
-    }).toList();
-
-    final matrix = snap.siteContactMatrix.where((m) {
-      if (q.isEmpty) return true;
-      return m.trackerSite.toLowerCase().contains(q) ||
-          m.aldsRoSite.toLowerCase().contains(q) ||
-          m.zone.toLowerCase().contains(q) ||
-          m.zonalHead.toLowerCase().contains(q) ||
-          m.division.toLowerCase().contains(q) ||
-          m.divisionLead.toLowerCase().contains(q);
-    }).toList();
-
-    return ListView(
-      key: const PageStorageKey('div_tab_zonal_contacts'),
-      padding: const EdgeInsets.all(14),
-      children: [
-        TextField(
-          controller: _contactsSearchCtrl,
-          onChanged: (v) => division.setContactsFilters(searchQuery: v),
-          decoration: InputDecoration(
-            hintText: 'Search Zonal Heads, Division Leads, Zones, or Sites...',
-            prefixIcon: const Icon(Icons.search_rounded, size: 18),
-            filled: true,
-            fillColor: Colors.white,
-            isDense: true,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: AppColors.silverLight),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final entry in const [
-                (0, 'All Directory'),
-                (1, 'Zonal Heads'),
-                (2, 'Division Leads'),
-                (3, 'Site Matrix'),
-              ])
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(entry.$2),
-                    selected: sub == entry.$1,
-                    onSelected: (_) =>
-                        division.setContactsFilters(subView: entry.$1),
-                    selectedColor: AppColors.primary,
-                    labelStyle: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: sub == entry.$1 ? Colors.white : AppColors.textPrimary,
-                    ),
-                    showCheckmark: false,
-                  ),
-                ),
-            ],
-          ),
-        ),
-        if (sub == 0 || sub == 1) ...[
-          const SizedBox(height: 12),
-          _SectionLabel('1. ZONAL HEADS & COORDINATOR DIRECTORY (${zones.length})'),
-          const SizedBox(height: 8),
-          for (final z in zones)
-            Card(
-              margin: const EdgeInsets.only(bottom: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: const BorderSide(color: AppColors.silverLight),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            z.zone,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            '${z.zonalHead}  (${z.state})',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13.5,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Sites: ${z.sitesCovered}',
-                      style: const TextStyle(
-                          fontSize: 12, color: AppColors.textPrimary),
-                    ),
-                    if (z.maintenanceDivisions.isNotEmpty) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        'Maint: ${z.maintenanceDivisions}',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-        ],
-        if (sub == 0 || sub == 2) ...[
-          const SizedBox(height: 14),
-          _SectionLabel('2. MAINTENANCE DIVISION LEADS DIRECTORY (${leads.length})'),
-          const SizedBox(height: 8),
-          for (final l in leads)
-            Card(
-              margin: const EdgeInsets.only(bottom: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: const BorderSide(color: AppColors.silverLight),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: AppColors.forestMint,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            l.division,
-                            style: TextStyle(
-                              color: AppColors.primaryDark,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            '${l.divisionLead} (${l.region})',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13.5,
-                            ),
-                          ),
-                        ),
-                        if (l.statusMode.isNotEmpty)
-                          Text(
-                            l.statusMode,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                      ],
-                    ),
-                    if (l.areaScope.isNotEmpty) ...[
-                      const SizedBox(height: 5),
-                      Text(
-                        l.areaScope,
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                    ],
-                    if (l.remarks.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        'Zones: ${l.remarks}',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-        ],
-        if (sub == 0 || sub == 3) ...[
-          const SizedBox(height: 14),
-          _SectionLabel('3. SITE-WISE CONTACT, ZONAL HEAD & DIVISION HEAD MATRIX (${matrix.length})'),
-          const SizedBox(height: 8),
-          for (final m in matrix)
-            Card(
-              margin: const EdgeInsets.only(bottom: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: const BorderSide(color: AppColors.silverLight),
-              ),
-              child: ListTile(
-                dense: true,
-                title: Text(
-                  '${m.trackerSite.isNotEmpty ? m.trackerSite : m.aldsRoSite}'
-                  '${m.aldsRoSite.isNotEmpty && m.aldsRoSite != m.trackerSite ? " (RO: ${m.aldsRoSite})" : ""}',
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w700, fontSize: 13),
-                ),
-                subtitle: Text(
-                  'Zone: ${m.zone} (${m.zonalHead}) • ${m.division} (${m.divisionLead})',
-                  style: const TextStyle(fontSize: 11.5),
-                ),
-              ),
-            ),
-        ],
-      ],
-    );
-  }
 }
 
 class _SectionLabel extends StatelessWidget {
@@ -2021,54 +1640,6 @@ class _CompactDropdown extends StatelessWidget {
         onChanged: (v) {
           if (v != null) onChanged(v);
         },
-      ),
-    );
-  }
-}
-
-class _ReferenceListRow extends StatelessWidget {
-  final String title;
-  final List<String> values;
-  const _ReferenceListRow(this.title, this.values);
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textSecondary,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            children: values
-                .map(
-                  (v) => Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceSilver,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: AppColors.silverLight),
-                    ),
-                    child: Text(
-                      v,
-                      style: const TextStyle(fontSize: 11.5),
-                    ),
-                  ),
-                )
-                .toList(),
-          ),
-        ],
       ),
     );
   }

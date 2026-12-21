@@ -125,6 +125,24 @@ class SupabaseService implements ScheduleRepository {
     }
   }
 
+  Future<ProfileModel> updateUserAllowedDivisionSites({
+    required String userId,
+    required List<String> allowedDivisionSites,
+  }) async {
+    try {
+      final normalized = ProfileModel.normalizeSites(allowedDivisionSites);
+      final data = await _client
+          .from(DbTables.profiles)
+          .update({'allowed_division_sites': normalized})
+          .eq('id', userId)
+          .select()
+          .single();
+      return ProfileModel.fromJson(Map<String, dynamic>.from(data));
+    } catch (e) {
+      throw Exception('Failed to update assigned division sites: $e');
+    }
+  }
+
   Future<ProfileModel> updateUserPreferences({
     required String userId,
     String? preferredTheme,

@@ -6,15 +6,13 @@ import '../models/user_permissions_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/zonal_provider.dart';
 import '../utils/constants.dart';
-import 'maintenance_complaints_dashboard.dart';
 
-/// The "My Zonal" module view featuring:
-/// 1. Target Retail Outlets: OWP (Old Washermanpet), TPT (Tondiarpet), WIM (Wimco Nagar)
-/// 2. Maintenance Complaints Dashboard with Realtime Sync & 1-Click Status Cycling
-/// 3. 4-Nozzle Cash Verification & Reconciliation (A1, A2, B1, B2) with Denominations Calculator
+/// The "My Zonal" module view — now dedicated to 4-Nozzle Cash Checking &
+/// Reconciliation (Maintenance Complaints moved exclusively into My Division •
+/// Maintenance Tracker where Division Leads edit/delete and Zonal Heads view).
 class MyZonalView extends StatefulWidget {
   final int initialTabIndex;
-  const MyZonalView({super.key, this.initialTabIndex = 0});
+  const MyZonalView({super.key, this.initialTabIndex = 1});
 
   @override
   State<MyZonalView> createState() => _MyZonalViewState();
@@ -35,35 +33,15 @@ class _MyZonalViewState extends State<MyZonalView> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    final canEditComplaints = auth.canEdit(AppTab.zonalComplaints);
-    final canDeleteComplaints = auth.canDelete(AppTab.zonalComplaints);
     final canEditCash = auth.canEdit(AppTab.zonalCash);
     final canDeleteCash = auth.canDelete(AppTab.zonalCash);
 
     return Consumer<ZonalProvider>(
       builder: (context, zonal, _) {
-        final activeIndex =
-            (widget.initialTabIndex >= 0 && widget.initialTabIndex < 2)
-                ? widget.initialTabIndex
-                : 0;
-
-        return IndexedStack(
-          index: activeIndex,
-          children: [
-            MaintenanceComplaintsDashboard(
-              provider: zonal,
-              emptySitesMessage:
-                  'No zonal sites added yet. Go to Settings > Sites and enable Zonal to add one.',
-              allowAdd: canEditComplaints,
-              allowEdit: canEditComplaints,
-              allowDelete: canDeleteComplaints,
-            ),
-            _CashCheckingDashboard(
-              zonal: zonal,
-              canEdit: canEditCash,
-              canDelete: canDeleteCash,
-            ),
-          ],
+        return _CashCheckingDashboard(
+          zonal: zonal,
+          canEdit: canEditCash,
+          canDelete: canDeleteCash,
         );
       },
     );

@@ -24,6 +24,7 @@ import 'package:engineer_schedule_app/utils/file_saver.dart';
 import 'package:engineer_schedule_app/widgets/admin_menu_view.dart';
 import 'package:engineer_schedule_app/widgets/all_schedules_view.dart';
 import 'package:engineer_schedule_app/widgets/filter_bar.dart';
+import 'package:engineer_schedule_app/widgets/maintenance_site_master_view.dart';
 import 'package:engineer_schedule_app/widgets/monthly_view.dart';
 import 'package:engineer_schedule_app/widgets/my_division_view.dart';
 import 'package:engineer_schedule_app/widgets/my_zonal_view.dart';
@@ -58,7 +59,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   ScheduleSubTab _scheduleSubTab = ScheduleSubTab.weekly;
   int _zonalSubTab = 0;
   int _adminSubTab = 0;
-  int _settingsSubTab = 0; // 0 = Theme & Default Tab, 1 = Sites
+  int _settingsSubTab = 0; // 0 = Theme & Default Tab, 1 = Sites, 2 = Site Master (Admin only)
   bool _isSharing = false;
   bool _hasAppliedDefaultTab = false;
   bool _hasUserNavigated = false;
@@ -131,8 +132,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _scheduleSubTab = ScheduleSubTab.all;
         break;
       case DefaultOpeningTabOption.zonalComplaints:
-        _mainMenu = MainMenu.myZonal;
-        _zonalSubTab = 0;
+        _mainMenu = MainMenu.myDivision;
         break;
       case DefaultOpeningTabOption.zonalCash:
         _mainMenu = MainMenu.myZonal;
@@ -158,6 +158,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     bool isCurrentValid() {
       switch (_mainMenu) {
         case MainMenu.settings:
+          if (_settingsSubTab == 2) return auth.isAdmin;
           return _settingsSubTab == 0 || canSites;
         case MainMenu.notes:
           if (_notesSubTab == 0) {
@@ -167,9 +168,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
         case MainMenu.schedule:
           return auth.canView(AppTab.schedule);
         case MainMenu.myZonal:
-          if (_zonalSubTab == 0) {
-            return auth.canView(AppTab.zonalComplaints);
-          }
           return auth.canView(AppTab.zonalCash);
         case MainMenu.myDivision:
           return auth.canView(AppTab.divisionComplaints);
@@ -217,15 +215,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
         );
       }
     } else if (_mainMenu == MainMenu.myZonal) {
-      if (auth.canView(AppTab.zonalComplaints)) {
-        return (
-          menu: MainMenu.myZonal,
-          notesSub: _notesSubTab,
-          zonalSub: 0,
-          adminSub: _adminSubTab,
-          settingsSub: _settingsSubTab,
-        );
-      }
       if (auth.canView(AppTab.zonalCash)) {
         return (
           menu: MainMenu.myZonal,
@@ -269,15 +258,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (auth.canView(AppTab.schedule)) {
       return (
         menu: MainMenu.schedule,
-        notesSub: 0,
-        zonalSub: 0,
-        adminSub: 0,
-        settingsSub: _settingsSubTab,
-      );
-    }
-    if (auth.canView(AppTab.zonalComplaints)) {
-      return (
-        menu: MainMenu.myZonal,
         notesSub: 0,
         zonalSub: 0,
         adminSub: 0,
@@ -651,6 +631,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         .read<ScheduleProvider>()
                         .loadScheduleSites()
                         .catchError((_) {});
+                  } else if (_settingsSubTab == 2) {
+                    _readDivisionSafe()?.initialize(forceRefresh: true);
                   } else {
                     authProv.loadProfile().then((_) {
                       if (!mounted) return;
@@ -734,7 +716,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       case MainMenu.schedule:
         return 'Refresh Schedules';
       case MainMenu.settings:
-        return _settingsSubTab == 1 ? 'Refresh My Sites' : 'Refresh Preferences';
+        if (_settingsSubTab == 1) return 'Refresh My Sites';
+        if (_settingsSubTab == 2) return 'Refresh Site Master';
+        return 'Refresh Preferences';
     }
   }
 
@@ -756,17 +740,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 : 'Schedule • My Schedules';
         }
       case MainMenu.myZonal:
-        return _zonalSubTab == 0
-            ? 'My Zonal • Maintenance Complaints'
-            : 'My Zonal • Cash Checking';
+        return 'My Zonal • Cash Checking';
       case MainMenu.myDivision:
         return 'My Division • Maintenance Tracker';
       case MainMenu.admin:
         return 'Admin Menu • Users';
       case MainMenu.settings:
-        return _settingsSubTab == 1
-            ? 'Settings • Sites'
-            : 'Settings • Theme & Startup';
+        if (_settingsSubTab == 1) return 'Settings • Sites';
+        if (_settingsSubTab == 2) return 'Settings • Site Master';
+        return 'Settings • Theme & Startup';
     }
   }
 
@@ -830,19 +812,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
         );
 
       case MainMenu.myZonal:
-        final canComplaints = auth.canView(AppTab.zonalComplaints);
-        final canCash = auth.canView(AppTab.zonalCash);
-        if ((_zonalSubTab == 0 && canComplaints) ||
-            (_zonalSubTab == 1 && canCash)) {
-          return MyZonalView(
-            key: ValueKey('zonal_view_$_zonalSubTab'),
-            initialTabIndex: _zonalSubTab,
+        if (auth.canView(AppTab.zonalCash)) {
+          return const MyZonalView(
+            key: ValueKey('zonal_view_cash'),
+            initialTabIndex: 1,
           );
         }
         return _buildRestrictedView(
           Icons.store_mall_directory_outlined,
           'Access Restricted',
-          'You do not have view permission for this My Zonal section.',
+          'You do not have view permission for Cash Checking.',
         );
 
       case MainMenu.myDivision:
@@ -869,6 +848,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
         if (_settingsSubTab == 1 &&
             UserPermissions.canAccessSettingsSites(auth.canView)) {
           return const SitesManagementView();
+        }
+        if (_settingsSubTab == 2 && auth.isAdmin) {
+          return MaintenanceSiteMasterView(
+            onOpenSiteView: (_) {
+              setState(() {
+                _hasUserNavigated = true;
+                _mainMenu = MainMenu.myDivision;
+              });
+            },
+          );
         }
         return const SettingsScreen();
     }
@@ -930,9 +919,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     final showSchedule = auth.canView(AppTab.schedule);
 
-    final showZonalComplaints = auth.canView(AppTab.zonalComplaints);
     final showZonalCash = auth.canView(AppTab.zonalCash);
-    final showZonalGroup = showZonalComplaints || showZonalCash;
+    final showZonalGroup = showZonalCash;
 
     final showDivisionGroup = auth.canView(AppTab.divisionComplaints);
 
@@ -1189,30 +1177,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   _buildDrawerExpansionTile(
                     icon: Icons.store_mall_directory_rounded,
                     title: 'My Zonal',
-                    subtitle: 'Complaints & Cash Checking',
+                    subtitle: 'Cash Checking',
                     isAnyChildSelected: _mainMenu == MainMenu.myZonal,
                     children: [
-                      if (showZonalComplaints)
-                        _buildDrawerSubItem(
-                          icon: Icons.build_circle_outlined,
-                          title: 'Maintenance Complaints',
-                          isSelected: _mainMenu == MainMenu.myZonal &&
-                              _zonalSubTab == 0,
-                          onTap: () {
-                            Navigator.of(context).pop();
-                            setState(() {
-                              _hasUserNavigated = true;
-                              _mainMenu = MainMenu.myZonal;
-                              _zonalSubTab = 0;
-                            });
-                          },
-                        ),
                       if (showZonalCash)
                         _buildDrawerSubItem(
                           icon: Icons.point_of_sale_rounded,
                           title: 'Cash Checking',
-                          isSelected: _mainMenu == MainMenu.myZonal &&
-                              _zonalSubTab == 1,
+                          isSelected: _mainMenu == MainMenu.myZonal,
                           onTap: () {
                             Navigator.of(context).pop();
                             setState(() {
@@ -1358,6 +1330,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             _hasUserNavigated = true;
                             _mainMenu = MainMenu.settings;
                             _settingsSubTab = 1;
+                          });
+                        },
+                      ),
+                    if (auth.isAdmin)
+                      _buildDrawerSubItem(
+                        icon: Icons.table_chart_outlined,
+                        title: 'Site Master',
+                        isSelected: _mainMenu == MainMenu.settings &&
+                            _settingsSubTab == 2,
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          setState(() {
+                            _hasUserNavigated = true;
+                            _mainMenu = MainMenu.settings;
+                            _settingsSubTab = 2;
                           });
                         },
                       ),

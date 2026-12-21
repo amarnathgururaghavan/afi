@@ -242,6 +242,9 @@ extension DefaultOpeningTabMetadata on DefaultOpeningTabOption {
   }
 
   bool isPermitted(bool Function(AppTab) canView) {
+    if (this == DefaultOpeningTabOption.zonalComplaints) {
+      return false;
+    }
     if (this == DefaultOpeningTabOption.settingsSites) {
       return UserPermissions.canAccessSettingsSites(canView);
     }
@@ -257,6 +260,9 @@ extension DefaultOpeningTabMetadata on DefaultOpeningTabOption {
       return DefaultOpeningTabOption.notesMaintenance;
     }
     final norm = raw.trim().toLowerCase();
+    if (norm == 'zonal_complaints') {
+      return DefaultOpeningTabOption.divisionComplaints;
+    }
     if (norm == 'admin_sites') {
       return DefaultOpeningTabOption.settingsSites;
     }

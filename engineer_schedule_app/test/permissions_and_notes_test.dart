@@ -509,17 +509,18 @@ void main() {
         expect(find.text('ADMINISTRATOR'), findsNothing);
         expect(find.text('FIELD ENGINEER'), findsNothing);
 
-        // Both users display the 7 configurable permission tabs (Sites moved to Settings)
+        // Both users display the 6 configurable permission tabs (Sites moved to Settings, Zonal Complaints removed)
         expect(find.text('Maintenance Notes'), findsNWidgets(2));
         expect(find.text('Keep Notes'), findsNWidgets(2));
         expect(find.text('Admin • Sites'), findsNothing);
-        expect(find.text('View'), findsNWidgets(14));
-        expect(find.text('Edit'), findsNWidgets(14));
-        expect(find.text('Delete'), findsNWidgets(14));
+        expect(find.text('Zonal Complaints'), findsNothing);
+        expect(find.text('View'), findsNWidgets(12));
+        expect(find.text('Edit'), findsNWidgets(12));
+        expect(find.text('Delete'), findsNWidgets(12));
 
         // Scroll down to Nandakumar R's permission rows inside ListView
         final scrollable = find.byType(Scrollable).first;
-        final maintEditFinder = find.text('Edit').at(7);
+        final maintEditFinder = find.text('Edit').at(6);
         await tester.scrollUntilVisible(
           maintEditFinder,
           150,
@@ -530,8 +531,8 @@ void main() {
         await tester.tap(maintEditFinder);
         await tester.pumpAndSettle();
 
-        // Grant View & Edit on Nandakumar's My Division tab (index 5 on 2nd user = 7 + 5 = 12)
-        final divViewFinder = find.text('Edit').at(12);
+        // Grant View & Edit on Nandakumar's My Division tab (index 4 on 2nd user = 6 + 4 = 10)
+        final divViewFinder = find.text('Edit').at(10);
         await tester.scrollUntilVisible(
           divViewFinder,
           150,

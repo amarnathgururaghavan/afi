@@ -113,6 +113,7 @@ class _FakeDivisionService extends DivisionMaintenanceService {
 class _FakeSupabaseService implements SupabaseService {
   List<ProfileModel> profiles;
   final List<({String userId, List<String> divisions})> divisionUpdates = [];
+  final List<({String userId, List<String> sites})> siteUpdates = [];
 
   _FakeSupabaseService(this.profiles);
 
@@ -127,6 +128,20 @@ class _FakeSupabaseService implements SupabaseService {
     divisionUpdates.add((userId: userId, divisions: allowedDivisions));
     final idx = profiles.indexWhere((p) => p.id == userId);
     final updated = profiles[idx].copyWith(allowedDivisions: allowedDivisions);
+    profiles = List<ProfileModel>.from(profiles)..[idx] = updated;
+    return updated;
+  }
+
+  @override
+  Future<ProfileModel> updateUserAllowedDivisionSites({
+    required String userId,
+    required List<String> allowedDivisionSites,
+  }) async {
+    siteUpdates.add((userId: userId, sites: allowedDivisionSites));
+    final idx = profiles.indexWhere((p) => p.id == userId);
+    final updated = profiles[idx].copyWith(
+      allowedDivisionSites: allowedDivisionSites,
+    );
     profiles = List<ProfileModel>.from(profiles)..[idx] = updated;
     return updated;
   }
@@ -207,7 +222,25 @@ void main() {
         'allowed_divisions': [],
       });
       expect(admin.canAccessDivision('Division 8'), isTrue);
+      expect(admin.canAccessMaintenance(division: 'Division 8', site: 'Any'), isTrue);
       expect(admin.divisionAccessSummary, 'All 8 Div');
+
+      final zonalHead = ProfileModel.fromJson({
+        'id': 'z1',
+        'email': 'z1@test.com',
+        'full_name': 'Zonal Head',
+        'role': 'user',
+        'allowed_divisions': [],
+        'allowed_division_sites': ['Nagasandra', 'Avadi', 'avadi', ''],
+      });
+      expect(zonalHead.allowedDivisionSites, ['Avadi', 'Nagasandra']);
+      expect(zonalHead.canAccessMaintenance(division: 'Division 5', site: 'nagasandra'), isTrue);
+      expect(zonalHead.canAccessMaintenance(division: 'Division 1', site: 'Avadi'), isTrue);
+      expect(zonalHead.canAccessMaintenance(division: 'Division 1', site: 'Redhills'), isFalse);
+      expect(zonalHead.canMutateMaintenanceDivision('Division 5'), isFalse);
+      expect(zonalHead.canMutateMaintenanceDivision('Division 1'), isFalse);
+      expect(zonalHead.divisionAccessSummary, '2 Sites');
+      expect(zonalHead.toJson()['allowed_division_sites'], ['Avadi', 'Nagasandra']);
     });
   });
 
@@ -271,6 +304,51 @@ void main() {
       expect(provider.snapshot!.complaints.length, 3);
       expect(provider.snapshot!.tgNote, isNotEmpty);
     });
+
+    test('scopes non-admin Zonal Head strictly to assigned sites (VIEW ONLY)', () async {
+      final service = _FakeDivisionService(_buildSampleSnapshot());
+      final provider = DivisionProvider(service: service);
+
+      provider.applyAccessScope(
+        isAdmin: false,
+        allowedDivisions: const [],
+        allowedDivisionSites: const ['Nagasandra'],
+      );
+      await provider.initialize();
+
+      expect(provider.hasNoAssignedDivisions, isFalse);
+      expect(provider.canCreateComplaints, isFalse);
+      expect(provider.canMutateDivision('Division 5'), isFalse);
+      expect(provider.snapshot!.sites.map((s) => s.site).toList(), ['Nagasandra']);
+      expect(provider.snapshot!.complaints.map((c) => c.id).toList(), ['TPM-0002']);
+
+      // Zonal Head CANNOT add, update, or delete complaints for view-only site
+      await expectLater(
+        () => provider.addComplaint({
+          'site': 'Nagasandra',
+          'description': 'Blocked site add',
+        }),
+        throwsException,
+      );
+      await expectLater(
+        () => provider.updateComplaint({'id': 'TPM-0002', 'status': 'Closed'}),
+        throwsException,
+      );
+      await expectLater(
+        () => provider.deleteComplaint(
+          const TrackerComplaint(
+            id: 'TPM-0002',
+            site: 'Nagasandra',
+            division: 'Division 5',
+            description: 'KA Valve issue',
+          ),
+        ),
+        throwsException,
+      );
+      expect(service.addCalls, 0);
+      expect(service.updateCalls, 0);
+      expect(service.deleteCalls, 0);
+    });
   });
 
   group('MyDivisionView & UserManagementView division widgets', () {
@@ -303,11 +381,59 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('No Divisions Assigned'), findsOneWidget);
+      expect(find.text('No Divisions or Sites Assigned'), findsOneWidget);
       expect(find.text('Division 1'), findsNothing);
+      expect(find.text('Zonal & Contacts'), findsNothing);
     });
 
-    testWidgets('UserManagementView lets admin toggle Division 1..8 per user',
+    testWidgets('Zonal Head sees assigned site complaints and no Zonal & Contacts tab',
+        (tester) async {
+      final auth = _FakeAuthProvider(
+        const ProfileModel(
+          id: 'u-zonal',
+          email: 'zonal@test.com',
+          fullName: 'Zonal Head',
+          role: 'user',
+          permissions: UserPermissions({
+            AppTab.divisionComplaints: TabPermission.all,
+          }),
+          allowedDivisions: [],
+          allowedDivisionSites: ['Nagasandra'],
+        ),
+      );
+      final division = DivisionProvider(
+        service: _FakeDivisionService(_buildSampleSnapshot()),
+      );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthProvider>.value(value: auth),
+            ChangeNotifierProvider<DivisionProvider>.value(value: division),
+          ],
+          child: const MaterialApp(home: Scaffold(body: MyDivisionView())),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Zonal & Contacts'), findsNothing);
+      expect(find.text('Site Master'), findsNothing);
+      expect(find.text('Overview'), findsOneWidget);
+      expect(find.text('Log Complaint'), findsNothing);
+      expect(find.text('New Complaint'), findsNothing);
+      expect(find.text('Karnataka'), findsWidgets);
+      expect(find.text('Tamil Nadu'), findsNothing);
+
+      await tester.tap(find.text('Complaint Log'));
+      await tester.pumpAndSettle();
+      expect(find.text('TPM-0002'), findsOneWidget);
+      expect(find.text('TPM-0001'), findsNothing);
+      expect(find.text('View Only (Zonal)'), findsOneWidget);
+      expect(find.text('Update / Close'), findsNothing);
+      expect(find.byTooltip('Delete Complaint'), findsNothing);
+    });
+
+    testWidgets('UserManagementView lets admin toggle Division 1..8 and assign sites per user',
         (tester) async {
       tester.view.physicalSize = const Size(1280, 1600);
       tester.view.devicePixelRatio = 1.0;
@@ -316,7 +442,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      final admin = const ProfileModel(
+      const admin = ProfileModel(
         id: 'admin-1',
         email: 'admin@test.com',
         fullName: 'Admin User',
@@ -325,7 +451,7 @@ void main() {
           AppTab.adminUsers: TabPermission.all,
         }),
       );
-      final user = const ProfileModel(
+      const user = ProfileModel(
         id: 'eng-1',
         email: 'eng1@test.com',
         fullName: 'Field Engineer',
@@ -344,7 +470,10 @@ void main() {
             ChangeNotifierProvider<AuthProvider>.value(value: auth),
           ],
           child: MaterialApp(
-            home: UserManagementView(supabaseService: fakeSupabase),
+            home: UserManagementView(
+              supabaseService: fakeSupabase,
+              availableDivisionSites: _buildSampleSnapshot().sites,
+            ),
           ),
         ),
       );
@@ -363,6 +492,19 @@ void main() {
         fakeSupabase.divisionUpdates.first.divisions,
         ['Division 1', 'Division 3'],
       );
+
+      // Open Select Sites dialog and assign Nagasandra (for Zonal Head / extra site)
+      await tester.tap(find.text('Select Sites'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Nagasandra'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save Sites'));
+      await tester.pumpAndSettle();
+
+      expect(fakeSupabase.siteUpdates.length, 1);
+      expect(fakeSupabase.siteUpdates.first.userId, 'eng-1');
+      expect(fakeSupabase.siteUpdates.first.sites, ['Nagasandra']);
+      expect(find.text('Nagasandra'), findsOneWidget);
     });
   });
 }
