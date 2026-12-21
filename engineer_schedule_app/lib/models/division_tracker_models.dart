@@ -13,41 +13,151 @@ const List<String> kAllMaintenanceDivisions = [
   'Division 8',
 ];
 
+/// Canonical list of the 7 Tamil Nadu Zonal names.
+const List<String> kAllZonalNames = [
+  'TN-I',
+  'TN-II',
+  'TN-III',
+  'TN-IV',
+  'TN-V',
+  'TN-VI',
+  'TN-VII',
+];
+
+/// Additional zones present in the Karnataka Google Sheet directory.
+const List<String> kAdditionalSheetZones = [
+  'KA-I',
+  'KA-II',
+  'KA-III',
+  'KA-IV',
+];
+
+/// Combines the 7 primary zones with KA/custom zones, deduplicated and ordered.
+List<String> allZonalOptions([Iterable<String> extra = const []]) {
+  final seen = <String>{};
+  final out = <String>[];
+  for (final z in [...kAllZonalNames, ...kAdditionalSheetZones, ...extra]) {
+    final clean = z.trim();
+    if (clean.isNotEmpty && seen.add(clean.toUpperCase())) {
+      out.add(clean);
+    }
+  }
+  return out;
+}
+
+/// Derives region name from Division Name / Zonal Name tags.
+String inferRegionFromDivisionOrZone({
+  required String division,
+  required String zone,
+}) {
+  final d = division.trim();
+  final z = zone.trim().toUpperCase();
+  if (d == 'Division 8') return 'Telangana';
+  if (d == 'Division 5' ||
+      d == 'Division 6' ||
+      d == 'Division 7' ||
+      z.startsWith('KA')) {
+    return 'Karnataka';
+  }
+  return 'Tamil Nadu';
+}
+
 class TrackerSite {
+  final String dbId;
   final String sNo;
   final String site;
+  final String siteCode;
+  final String scheduleName;
   final String region;
   final String division;
+  final String zonalName;
   final String inCharge;
   final String area;
+  final bool isSchedule;
+  final bool isCashChecking;
+  final bool isMaintenance;
 
   const TrackerSite({
+    this.dbId = '',
     this.sNo = '',
     required this.site,
+    this.siteCode = '',
+    this.scheduleName = '',
     required this.region,
     required this.division,
+    this.zonalName = '',
     this.inCharge = '',
     this.area = '',
+    this.isSchedule = true,
+    this.isCashChecking = true,
+    this.isMaintenance = true,
   });
 
   factory TrackerSite.fromJson(Map<String, dynamic> json) {
     return TrackerSite(
+      dbId: (json['dbId']?.toString() ?? json['id']?.toString() ?? '').trim(),
       sNo: json['sNo']?.toString() ?? '',
       site: (json['site']?.toString() ?? '').trim(),
+      siteCode: (json['siteCode']?.toString() ?? '').trim().toUpperCase(),
+      scheduleName: (json['scheduleName']?.toString() ?? '').trim().toUpperCase(),
       region: (json['region']?.toString() ?? '').trim(),
       division: (json['division']?.toString() ?? '').trim(),
+      zonalName: (json['zonalName']?.toString() ?? json['zone']?.toString() ?? '')
+          .trim(),
       inCharge: (json['inCharge']?.toString() ?? '').trim(),
       area: (json['area']?.toString() ?? '').trim(),
+      isSchedule: json['isSchedule'] != false,
+      isCashChecking: json['isCashChecking'] != false,
+      isMaintenance: json['isMaintenance'] != false,
+    );
+  }
+
+  TrackerSite copyWith({
+    String? dbId,
+    String? sNo,
+    String? site,
+    String? siteCode,
+    String? scheduleName,
+    String? region,
+    String? division,
+    String? zonalName,
+    String? inCharge,
+    String? area,
+    bool? isSchedule,
+    bool? isCashChecking,
+    bool? isMaintenance,
+  }) {
+    return TrackerSite(
+      dbId: dbId ?? this.dbId,
+      sNo: sNo ?? this.sNo,
+      site: site ?? this.site,
+      siteCode: siteCode ?? this.siteCode,
+      scheduleName: scheduleName ?? this.scheduleName,
+      region: region ?? this.region,
+      division: division ?? this.division,
+      zonalName: zonalName ?? this.zonalName,
+      inCharge: inCharge ?? this.inCharge,
+      area: area ?? this.area,
+      isSchedule: isSchedule ?? this.isSchedule,
+      isCashChecking: isCashChecking ?? this.isCashChecking,
+      isMaintenance: isMaintenance ?? this.isMaintenance,
     );
   }
 
   Map<String, dynamic> toJson() => {
+        'dbId': dbId,
         'sNo': sNo,
         'site': site,
+        'siteCode': siteCode,
+        'scheduleName': scheduleName,
         'region': region,
         'division': division,
+        'zonalName': zonalName,
         'inCharge': inCharge,
         'area': area,
+        'isSchedule': isSchedule,
+        'isCashChecking': isCashChecking,
+        'isMaintenance': isMaintenance,
       };
 }
 
@@ -554,6 +664,8 @@ class TrackerSnapshot {
 
   TrackerSnapshot copyWith({
     String? nextId,
+    List<TrackerSite>? sites,
+    TrackerDropdowns? dropdowns,
     List<TrackerComplaint>? complaints,
   }) {
     return TrackerSnapshot(
@@ -563,8 +675,8 @@ class TrackerSnapshot {
       generatedAt: generatedAt,
       nextId: nextId ?? this.nextId,
       tgNote: tgNote,
-      sites: sites,
-      dropdowns: dropdowns,
+      sites: sites ?? this.sites,
+      dropdowns: dropdowns ?? this.dropdowns,
       regionsMeta: regionsMeta,
       divisionsMeta: divisionsMeta,
       kaRotation: kaRotation,

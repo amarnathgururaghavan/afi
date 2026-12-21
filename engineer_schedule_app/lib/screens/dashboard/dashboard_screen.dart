@@ -690,10 +690,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   if (!sched.isLoading) _loadSchedules();
                   break;
                 case MainMenu.myData:
+                  final authProv = context.read<AuthProvider>();
                   if (_myDataSubTab == MyDataSubTab.cashChecking) {
                     context.read<ZonalProvider>().initialize(
                           forceRefresh: true,
-                          userId: context.read<AuthProvider>().currentUserId,
+                          userId: authProv.currentUserId,
+                          isAdmin: authProv.isAdmin,
+                          allowedDivisions:
+                              authProv.profile?.allowedDivisions ?? const [],
+                          allowedDivisionSites:
+                              authProv.profile?.allowedDivisionSites ?? const [],
                         );
                   } else {
                     context.read<DivisionProvider>().initialize(

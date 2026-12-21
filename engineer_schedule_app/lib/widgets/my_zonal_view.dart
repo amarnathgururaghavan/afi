@@ -26,7 +26,12 @@ class _MyZonalViewState extends State<MyZonalView> {
       if (!mounted) return;
       final auth = Provider.of<AuthProvider>(context, listen: false);
       final zonal = Provider.of<ZonalProvider>(context, listen: false);
-      zonal.initialize(userId: auth.currentUserId);
+      zonal.initialize(
+        userId: auth.currentUserId,
+        isAdmin: auth.isAdmin,
+        allowedDivisions: auth.profile?.allowedDivisions ?? const [],
+        allowedDivisionSites: auth.profile?.allowedDivisionSites ?? const [],
+      );
     });
   }
 
@@ -254,7 +259,7 @@ class _CashVerificationFormState extends State<_CashVerificationForm> {
                         const Padding(
                           padding: EdgeInsets.symmetric(vertical: 8),
                           child: Text(
-                            'No Zonal sites yet (add in Settings > Sites)',
+                            'No sites assigned yet (ask Admin to assign Division/Sites in Users)',
                             style: TextStyle(
                               fontSize: 12,
                               color: AppColors.textSecondary,

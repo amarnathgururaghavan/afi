@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../models/site_master_model.dart';
 import '../models/zonal_models.dart';
+import '../services/site_master_service.dart';
 import '../services/zonal_service.dart';
 
 class SiteBreakdown {
@@ -85,22 +87,85 @@ class NozzleFormState {
 
 class ZonalProvider extends ChangeNotifier {
   final ZonalService _service;
+  final SiteMasterService? _siteMasterService;
   final bool _loadCashHistory;
   RealtimeChannel? _subscription;
   Timer? _realtimeDebounce;
   bool _isInitializing = false;
   bool _hasInitialized = false;
   String? _currentUserId;
+  bool _isAdminScope = false;
+  List<String> _allowedDivisions = const [];
+  List<String> _allowedDivisionSites = const [];
 
   ZonalProvider({
     ZonalService? service,
+    SiteMasterService? siteMasterService,
     List<Site>? initialSites,
     bool loadCashHistory = true,
   })  : _service = service ?? ZonalService(),
+        _siteMasterService = siteMasterService,
         _loadCashHistory = loadCashHistory,
         _sites = initialSites ?? const [] {
     _cashSiteId = _sites.isNotEmpty ? _sites.first.id : '';
     _initNozzles();
+  }
+
+  SiteMasterService? _resolveSiteMasterService() {
+    if (_siteMasterService != null) return _siteMasterService;
+    try {
+      return SiteMasterService();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  List<Site> _scopeMasterSitesToZonal(List<SiteMasterEntry> entries) {
+    final allowedDivSet = _allowedDivisions
+        .map((d) => d.trim())
+        .where((d) => d.isNotEmpty)
+        .toSet();
+    final allowedSiteSet = _allowedDivisionSites
+        .map((s) => s.trim().toLowerCase())
+        .where((s) => s.isNotEmpty)
+        .toSet();
+
+    final list = <Site>[];
+    for (final e in entries) {
+      if (!e.isActive || !e.isCashChecking) continue;
+      if (!_isAdminScope) {
+        final matchDiv =
+            e.divisionName.isNotEmpty && allowedDivSet.contains(e.divisionName);
+        final matchSite = allowedSiteSet.contains(e.name.trim().toLowerCase());
+        if (!matchDiv && !matchSite) continue;
+      }
+      list.add(e.toZonalSite());
+    }
+    list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return list;
+  }
+
+  /// Syncs Cash Checking sites immediately when Admin updates Site Master.
+  void applyMasterSites({
+    required List<SiteMasterEntry> masterSites,
+    required bool isAdmin,
+    required List<String> allowedDivisions,
+    required List<String> allowedDivisionSites,
+  }) {
+    _isAdminScope = isAdmin;
+    _allowedDivisions = List<String>.from(allowedDivisions);
+    _allowedDivisionSites = List<String>.from(allowedDivisionSites);
+    _sites = _scopeMasterSitesToZonal(masterSites);
+    if (_sites.isEmpty) {
+      _cashSiteId = '';
+    } else if (!_sites.any((s) => s.id == _cashSiteId)) {
+      _cashSiteId = _sites.first.id;
+    }
+    if (_filterSiteId != 'ALL' && !_sites.any((s) => s.id == _filterSiteId)) {
+      _filterSiteId = 'ALL';
+    }
+    _invalidateComplaintsCache(includeBreakdowns: true);
+    notifyListeners();
   }
 
   // ─── State ──────────────────────────────────────────────────────────────────
@@ -270,7 +335,21 @@ class ZonalProvider extends ChangeNotifier {
 
   // ─── Initialization & Loading ───────────────────────────────────────────────
 
-  Future<void> initialize({bool forceRefresh = false, String? userId}) async {
+  Future<void> initialize({
+    bool forceRefresh = false,
+    String? userId,
+    bool? isAdmin,
+    List<String>? allowedDivisions,
+    List<String>? allowedDivisionSites,
+  }) async {
+    if (isAdmin != null) _isAdminScope = isAdmin;
+    if (allowedDivisions != null) {
+      _allowedDivisions = List<String>.from(allowedDivisions);
+    }
+    if (allowedDivisionSites != null) {
+      _allowedDivisionSites = List<String>.from(allowedDivisionSites);
+    }
+
     final cleanUid = userId?.trim();
     final userChanged =
         cleanUid != null && cleanUid.isNotEmpty && cleanUid != _currentUserId;
@@ -303,6 +382,13 @@ class ZonalProvider extends ChangeNotifier {
     }
 
     try {
+      final masterService = _resolveSiteMasterService();
+      final masterFuture = masterService != null
+          ? masterService
+              .fetchSites()
+              .then<List<SiteMasterEntry>?>((v) => v)
+              .catchError((_) => null)
+          : Future<List<SiteMasterEntry>?>.value(null);
       final sitesFuture = _service.fetchSites(userId: _currentUserId);
       final complaintsFuture = _service.fetchComplaints(userId: _currentUserId);
       final historyFuture = _loadCashHistory
@@ -315,10 +401,15 @@ class ZonalProvider extends ChangeNotifier {
         sitesFuture,
         complaintsFuture,
         historyFuture,
+        masterFuture,
       ]);
 
-      final fetchedSites = results[0] as List<Site>;
-      _sites = fetchedSites;
+      final fetchedMaster = results[3] as List<SiteMasterEntry>?;
+      if (fetchedMaster != null && fetchedMaster.isNotEmpty) {
+        _sites = _scopeMasterSitesToZonal(fetchedMaster);
+      } else {
+        _sites = results[0] as List<Site>;
+      }
       if (_sites.isEmpty) {
         _cashSiteId = '';
       } else if (!_sites.any((s) => s.id == _cashSiteId)) {
@@ -683,7 +774,7 @@ class ZonalProvider extends ChangeNotifier {
     if (_cashSiteId.trim().isEmpty ||
         !_sites.any((s) => s.id == _cashSiteId)) {
       throw Exception(
-        'Please add a Zonal site in Settings > Sites before submitting cash verification.',
+        'No outlet site assigned. Ask Admin to add/assign sites in Admin Menu > Site Masters and Users.',
       );
     }
     _isSubmittingCash = true;
@@ -691,6 +782,16 @@ class ZonalProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
+      final selectedSite = _sites.firstWhere((s) => s.id == _cashSiteId);
+      try {
+        await _service.ensureUserSiteExists(
+          selectedSite,
+          userId: _currentUserId,
+        );
+      } catch (_) {
+        // Ignore on offline/mocked services where site row already exists.
+      }
+
       final now = DateTime.now();
       final timeStr =
           '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}';

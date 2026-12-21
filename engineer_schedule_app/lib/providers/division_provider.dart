@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 
 import '../models/division_tracker_models.dart';
+import '../models/site_master_model.dart';
 import '../services/division_maintenance_service.dart';
+import '../services/site_master_service.dart';
 
 /// Sub-tabs for the My Data > Maintenance Tracker.
 /// Region, Divisions, and Division Contacts are combined in [overview].
@@ -28,12 +30,29 @@ extension DivisionTrackerSectionLabel on DivisionTrackerSection {
 /// State provider for the "My Division" Google Sheet Maintenance Tracker.
 class DivisionProvider extends ChangeNotifier {
   final DivisionMaintenanceService _service;
+  final SiteMasterService? _siteMasterService;
 
-  DivisionProvider({DivisionMaintenanceService? service})
-      : _service = service ?? DivisionMaintenanceService();
+  DivisionProvider({
+    DivisionMaintenanceService? service,
+    SiteMasterService? siteMasterService,
+  })  : _service = service ?? DivisionMaintenanceService(),
+        _siteMasterService = siteMasterService;
 
+  SiteMasterService? _resolveSiteMasterService() {
+    if (_siteMasterService != null) return _siteMasterService;
+    try {
+      return SiteMasterService();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  TrackerSnapshot? _sheetSnapshot;
   TrackerSnapshot? _rawSnapshot;
   TrackerSnapshot? _snapshot;
+  List<SiteMasterEntry> _masterSites = const [];
+  List<SiteMasterEntry> _allMasterIncludingInactive = const [];
+  bool _hasLoadedMasterSites = false;
   bool _isAdmin = false;
   List<String> _allowedDivisions = const [];
   List<String> _allowedDivisionSites = const [];
@@ -69,6 +88,7 @@ class DivisionProvider extends ChangeNotifier {
   String _masterSearchQuery = '';
   String _masterRegionFilter = 'All';
   String _masterDivisionFilter = 'All';
+  String _masterZoneFilter = 'All';
 
   // Zonal & Contacts filter state
   String _contactsSearchQuery = '';
@@ -83,6 +103,7 @@ class DivisionProvider extends ChangeNotifier {
 
   // Getters
   TrackerSnapshot? get snapshot => _snapshot;
+  List<SiteMasterEntry> get masterSites => List.unmodifiable(_masterSites);
   List<TrackerSite> get allUnscopedSites =>
       _rawSnapshot?.sites ?? _snapshot?.sites ?? const [];
   bool get isAdminScope => _isAdmin;
@@ -119,6 +140,7 @@ class DivisionProvider extends ChangeNotifier {
   String get masterSearchQuery => _masterSearchQuery;
   String get masterRegionFilter => _masterRegionFilter;
   String get masterDivisionFilter => _masterDivisionFilter;
+  String get masterZoneFilter => _masterZoneFilter;
 
   String get contactsSearchQuery => _contactsSearchQuery;
   int get contactsSubView => _contactsSubView;
@@ -272,6 +294,102 @@ class DivisionProvider extends ChangeNotifier {
     }
   }
 
+  void _rebuildMergedSnapshot() {
+    final sheet = _sheetSnapshot;
+    if (sheet == null) {
+      if (_masterSites.isEmpty) {
+        _rawSnapshot = null;
+        return;
+      }
+      _rawSnapshot = TrackerSnapshot(
+        sites: _masterSites
+            .where((e) => e.isActive && e.isMaintenance)
+            .map((e) => e.toTrackerSite())
+            .toList(),
+      );
+      return;
+    }
+
+    // Build fallback zone lookup from Google Sheet siteContactMatrix.
+    final matrixZoneBySite = <String, String>{};
+    for (final row in sheet.siteContactMatrix) {
+      final key = row.trackerSite.trim().toLowerCase();
+      if (key.isNotEmpty && row.zone.trim().isNotEmpty) {
+        matrixZoneBySite[key] = row.zone.trim();
+      }
+    }
+
+    if (!_hasLoadedMasterSites || _allMasterIncludingInactive.isEmpty) {
+      final enriched = sheet.sites
+          .map(
+            (s) => s.zonalName.isNotEmpty
+                ? s
+                : s.copyWith(
+                    zonalName: matrixZoneBySite[s.site.trim().toLowerCase()] ?? '',
+                  ),
+          )
+          .toList();
+      _rawSnapshot = sheet.copyWith(sites: enriched);
+      return;
+    }
+
+    final masterByName = <String, SiteMasterEntry>{
+      for (final e in _allMasterIncludingInactive) e.name.trim().toLowerCase(): e,
+    };
+
+    final merged = <TrackerSite>[];
+    final seenNames = <String>{};
+
+    for (final s in sheet.sites) {
+      final key = s.site.trim().toLowerCase();
+      final db = masterByName[key];
+      if (db != null) {
+        if (!db.isActive || !db.isMaintenance) {
+          seenNames.add(key);
+          continue;
+        }
+        merged.add(
+          s.copyWith(
+            dbId: db.id,
+            sNo: db.sNo?.toString() ?? s.sNo,
+            site: db.name,
+            siteCode: db.siteCode,
+            scheduleName: db.scheduleName,
+            region: db.region.isNotEmpty ? db.region : s.region,
+            division: db.divisionName.isNotEmpty ? db.divisionName : s.division,
+            zonalName: db.zonalName.isNotEmpty
+                ? db.zonalName
+                : (matrixZoneBySite[key] ?? s.zonalName),
+            inCharge: db.inCharge.isNotEmpty ? db.inCharge : s.inCharge,
+            area: db.area.isNotEmpty ? db.area : s.area,
+            isSchedule: db.isSchedule,
+            isCashChecking: db.isCashChecking,
+            isMaintenance: db.isMaintenance,
+          ),
+        );
+        seenNames.add(key);
+      } else {
+        merged.add(
+          s.zonalName.isNotEmpty
+              ? s
+              : s.copyWith(zonalName: matrixZoneBySite[key] ?? ''),
+        );
+        seenNames.add(key);
+      }
+    }
+
+    // Append active maintenance sites added in Site Master that aren't in GSheet yet.
+    for (final db in _masterSites) {
+      if (!db.isActive || !db.isMaintenance) continue;
+      final key = db.name.trim().toLowerCase();
+      if (key.isEmpty || seenNames.contains(key)) continue;
+      merged.add(db.toTrackerSite());
+      seenNames.add(key);
+    }
+
+    _rawSnapshot = sheet.copyWith(sites: merged);
+  }
+
   void _recomputeScopedSnapshot() {
     final raw = _rawSnapshot;
     if (raw == null) {
@@ -307,7 +425,26 @@ class DivisionProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final result = await _service.fetchDashboard();
+      final masterService = _resolveSiteMasterService();
+      final masterFuture = masterService != null
+          ? masterService
+              .fetchSites(includeInactive: true)
+              .then<List<SiteMasterEntry>?>((v) => v)
+              .catchError((_) => null)
+          : Future<List<SiteMasterEntry>?>.value(null);
+
+      final results = await Future.wait([
+        _service.fetchDashboard(),
+        masterFuture,
+      ]);
+      final result = results[0] as TrackerFetchResult;
+      final fetchedMaster = results[1] as List<SiteMasterEntry>?;
+      if (fetchedMaster != null) {
+        _allMasterIncludingInactive = fetchedMaster;
+        _masterSites = fetchedMaster.where((e) => e.isActive).toList();
+        _hasLoadedMasterSites = true;
+      }
+
       if (result.needsSetup) {
         _needsSetup = true;
         _setupMessage = result.setupMessage;
@@ -315,17 +452,19 @@ class DivisionProvider extends ChangeNotifier {
             result.spreadsheetUrl!.isNotEmpty) {
           _spreadsheetUrl = result.spreadsheetUrl!;
         }
+        _sheetSnapshot = null;
         _rawSnapshot = null;
         _snapshot = null;
         _hasLoaded = false;
       } else {
         _needsSetup = false;
         _setupMessage = null;
-        _rawSnapshot = result.snapshot;
-        if (_rawSnapshot?.spreadsheetUrl.isNotEmpty == true) {
-          _spreadsheetUrl = _rawSnapshot!.spreadsheetUrl;
+        _sheetSnapshot = result.snapshot;
+        if (_sheetSnapshot?.spreadsheetUrl.isNotEmpty == true) {
+          _spreadsheetUrl = _sheetSnapshot!.spreadsheetUrl;
         }
         _hasLoaded = true;
+        _rebuildMergedSnapshot();
         _recomputeScopedSnapshot();
       }
       _error = null;
@@ -333,6 +472,150 @@ class DivisionProvider extends ChangeNotifier {
       _error = e.toString().replaceAll('Exception: ', '');
     } finally {
       _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Adds a new site to `public.site_master` (Admin only) and refreshes merged snapshot.
+  Future<SiteMasterEntry> addMasterSite({
+    required String name,
+    required String divisionName,
+    required String zonalName,
+    String? siteCode,
+    String? scheduleName,
+    String? region,
+    String area = '',
+    String inCharge = '',
+    bool isSchedule = true,
+    bool isCashChecking = true,
+    bool isMaintenance = true,
+  }) async {
+    final masterService = _resolveSiteMasterService();
+    if (masterService == null) {
+      throw Exception('Site Master service is unavailable.');
+    }
+    _isSaving = true;
+    notifyListeners();
+    try {
+      final nextNo = (_allMasterIncludingInactive
+              .map((e) => e.sNo ?? 0)
+              .fold<int>(0, (m, v) => v > m ? v : m)) +
+          1;
+      final created = await masterService.addSite(
+        name: name,
+        divisionName: divisionName,
+        zonalName: zonalName,
+        siteCode: siteCode,
+        scheduleName: scheduleName,
+        region: region,
+        area: area,
+        inCharge: inCharge,
+        isSchedule: isSchedule,
+        isCashChecking: isCashChecking,
+        isMaintenance: isMaintenance,
+        sNo: nextNo,
+      );
+      _allMasterIncludingInactive = [..._allMasterIncludingInactive, created];
+      _masterSites = _allMasterIncludingInactive.where((e) => e.isActive).toList();
+      _hasLoadedMasterSites = true;
+      _rebuildMergedSnapshot();
+      _recomputeScopedSnapshot();
+      return created;
+    } finally {
+      _isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  /// Updates an existing site (or creates its DB record if it originated only from GSheet).
+  Future<SiteMasterEntry> updateMasterSite({
+    String? id,
+    required String name,
+    required String divisionName,
+    required String zonalName,
+    String? siteCode,
+    String? scheduleName,
+    String? region,
+    String area = '',
+    String inCharge = '',
+    bool isSchedule = true,
+    bool isCashChecking = true,
+    bool isMaintenance = true,
+  }) async {
+    final masterService = _resolveSiteMasterService();
+    if (masterService == null) {
+      throw Exception('Site Master service is unavailable.');
+    }
+    _isSaving = true;
+    notifyListeners();
+    try {
+      final existingId = (id ?? '').trim();
+      final saved = existingId.isEmpty
+          ? await masterService.addSite(
+              name: name,
+              divisionName: divisionName,
+              zonalName: zonalName,
+              siteCode: siteCode,
+              scheduleName: scheduleName,
+              region: region,
+              area: area,
+              inCharge: inCharge,
+              isSchedule: isSchedule,
+              isCashChecking: isCashChecking,
+              isMaintenance: isMaintenance,
+            )
+          : await masterService.updateSite(
+              id: existingId,
+              name: name,
+              divisionName: divisionName,
+              zonalName: zonalName,
+              siteCode: siteCode,
+              scheduleName: scheduleName,
+              region: region,
+              area: area,
+              inCharge: inCharge,
+              isSchedule: isSchedule,
+              isCashChecking: isCashChecking,
+              isMaintenance: isMaintenance,
+            );
+      final list = List<SiteMasterEntry>.from(_allMasterIncludingInactive);
+      final idx = list.indexWhere((e) => e.id == saved.id);
+      if (idx != -1) {
+        list[idx] = saved;
+      } else {
+        list.add(saved);
+      }
+      _allMasterIncludingInactive = list;
+      _masterSites = _allMasterIncludingInactive.where((e) => e.isActive).toList();
+      _hasLoadedMasterSites = true;
+      _rebuildMergedSnapshot();
+      _recomputeScopedSnapshot();
+      return saved;
+    } finally {
+      _isSaving = false;
+      notifyListeners();
+    }
+  }
+
+  /// Soft-deactivates a site in `public.site_master` (Admin only).
+  Future<void> deleteMasterSite(String id) async {
+    final masterService = _resolveSiteMasterService();
+    if (masterService == null) {
+      throw Exception('Site Master service is unavailable.');
+    }
+    _isSaving = true;
+    notifyListeners();
+    try {
+      await masterService.deleteSite(id);
+      _allMasterIncludingInactive = _allMasterIncludingInactive
+          .map((e) => e.id == id ? e.copyWith(isActive: false) : e)
+          .toList();
+      _masterSites = _allMasterIncludingInactive.where((e) => e.isActive).toList();
+      _hasLoadedMasterSites = true;
+      _rebuildMergedSnapshot();
+      _recomputeScopedSnapshot();
+    } finally {
+      _isSaving = false;
       notifyListeners();
     }
   }
@@ -592,6 +875,7 @@ class DivisionProvider extends ChangeNotifier {
     String? searchQuery,
     String? region,
     String? division,
+    String? zone,
   }) {
     if (searchQuery != null) _masterSearchQuery = searchQuery;
     if (region != null) {
@@ -599,6 +883,7 @@ class DivisionProvider extends ChangeNotifier {
       _masterDivisionFilter = 'All';
     }
     if (division != null) _masterDivisionFilter = division;
+    if (zone != null) _masterZoneFilter = zone;
     notifyListeners();
   }
 
@@ -612,8 +897,12 @@ class DivisionProvider extends ChangeNotifier {
   }
 
   void reset() {
+    _sheetSnapshot = null;
     _rawSnapshot = null;
     _snapshot = null;
+    _masterSites = const [];
+    _allMasterIncludingInactive = const [];
+    _hasLoadedMasterSites = false;
     _isAdmin = false;
     _allowedDivisions = const [];
     _allowedDivisionSites = const [];
@@ -624,7 +913,7 @@ class DivisionProvider extends ChangeNotifier {
     _needsSetup = false;
     _setupMessage = null;
     _error = null;
-    _activeSection = DivisionTrackerSection.overview;
+    _activeSection = DivisionTrackerSection.complaintLog;
     _selectedDivisionRegion = 'ALL';
     _focusedDivision = null;
     _svRegion = 'All';
@@ -639,6 +928,7 @@ class DivisionProvider extends ChangeNotifier {
     _masterSearchQuery = '';
     _masterRegionFilter = 'All';
     _masterDivisionFilter = 'All';
+    _masterZoneFilter = 'All';
     _contactsSearchQuery = '';
     _contactsSubView = 0;
     _invalidateCaches();

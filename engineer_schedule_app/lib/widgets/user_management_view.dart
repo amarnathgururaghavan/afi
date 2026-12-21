@@ -2293,6 +2293,7 @@ class _AssignDivisionSitesDialogState
                             widget.coveredDivisions.contains(site.division);
                         final subtitleParts = <String>[
                           if (site.division.isNotEmpty) site.division,
+                          if (site.zonalName.isNotEmpty) site.zonalName,
                           if (site.region.isNotEmpty) site.region,
                           if (coveredByDiv) 'Covered by division',
                         ];

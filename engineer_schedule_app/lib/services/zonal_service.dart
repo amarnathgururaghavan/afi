@@ -84,6 +84,28 @@ class ZonalService {
     }
   }
 
+  /// Ensures the selected Site Master outlet exists in `public.sites` for [userId]
+  /// so `cash_verifications_user_site_fkey` always passes.
+  Future<void> ensureUserSiteExists(Site site, {String? userId}) async {
+    final uid = _resolveUserId(userId);
+    final cleanId = site.id.trim().toUpperCase();
+    final cleanName = site.name.trim();
+    if (uid == null || uid.isEmpty || cleanId.isEmpty || cleanName.isEmpty) {
+      return;
+    }
+    await _client.from(sitesTable).upsert(
+      {
+        'user_id': uid,
+        'id': cleanId,
+        'name': cleanName,
+        'state': site.state.trim().isEmpty ? 'Tamil Nadu' : site.state.trim(),
+        'zone': site.zone.trim().isEmpty ? 'TN-V' : site.zone.trim(),
+        'is_active': true,
+      },
+      onConflict: 'user_id,id',
+    );
+  }
+
   Future<void> deleteSite(String id, {String? userId}) async {
     final uid = _resolveUserId(userId);
     try {

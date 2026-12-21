@@ -2,16 +2,59 @@ import 'package:flutter/material.dart';
 import '../models/profile_model.dart';
 import '../models/schedule_model.dart';
 import '../services/schedule_repository.dart';
+import '../services/site_master_service.dart';
 import '../services/supabase_service.dart';
 import '../utils/constants.dart';
 
 class ScheduleProvider extends ChangeNotifier {
   final ScheduleRepository _repository;
   final SupabaseService _supabaseService;
+  final SiteMasterService? _siteMasterService;
 
-  ScheduleProvider({ScheduleRepository? repository, SupabaseService? supabaseService})
-      : _repository = repository ?? SupabaseService(),
-        _supabaseService = supabaseService ?? SupabaseService();
+  ScheduleProvider({
+    ScheduleRepository? repository,
+    SupabaseService? supabaseService,
+    SiteMasterService? siteMasterService,
+  })  : _repository = repository ?? SupabaseService(),
+        _supabaseService = supabaseService ?? SupabaseService(),
+        _siteMasterService = siteMasterService;
+
+  SiteMasterService? _resolveSiteMasterService() {
+    if (_siteMasterService != null) return _siteMasterService;
+    try {
+      return SiteMasterService();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<String>?> _fetchMasterOrScheduleSites() async {
+    final master = _resolveSiteMasterService();
+    if (master != null) {
+      try {
+        final entries = await master.fetchSites();
+        final names = <String>[];
+        final seen = <String>{};
+        for (final entry in entries) {
+          if (!entry.isActive || !entry.isSchedule) continue;
+          final upper = entry.scheduleName.trim().toUpperCase();
+          if (upper.isNotEmpty && seen.add(upper)) {
+            names.add(upper);
+          }
+        }
+        if (names.isNotEmpty) {
+          if (!seen.contains('LEAVE')) names.add('LEAVE');
+          return names;
+        }
+      } catch (_) {
+        // Fallback to schedule_sites table when site_master is unavailable (e.g. offline/tests).
+      }
+    }
+    return _supabaseService
+        .getScheduleSites()
+        .then<List<String>?>((v) => v)
+        .catchError((_) => null);
+  }
 
   List<ScheduleModel> _schedules = [];
   List<ProfileModel> _profiles = [];
@@ -228,10 +271,7 @@ class ScheduleProvider extends ChangeNotifier {
     _lastUserId = userId;
 
     try {
-      final sitesFuture = _supabaseService
-          .getScheduleSites()
-          .then<List<String>?>((v) => v)
-          .catchError((_) => null);
+      final sitesFuture = _fetchMasterOrScheduleSites();
 
       if (isAdmin) {
         final schedulesFuture = _repository.getAllSchedules();
@@ -283,11 +323,36 @@ class ScheduleProvider extends ChangeNotifier {
     }
   }
 
-  /// Reloads active schedule sites from Supabase.
+  /// Updates the cached Schedule site dropdown immediately from Site Master edits.
+  void applyMasterScheduleSites(Iterable<String> scheduleSiteNames) {
+    final next = <String>[];
+    final seen = <String>{};
+    for (final raw in scheduleSiteNames) {
+      final upper = raw.trim().toUpperCase();
+      if (upper.isNotEmpty && seen.add(upper)) {
+        next.add(upper);
+      }
+    }
+    if (next.isEmpty) return;
+    if (!seen.contains('LEAVE')) next.add('LEAVE');
+    _scheduleSites = next;
+    if (_filterSiteName != null &&
+        !_scheduleSites.any(
+          (s) => s.toUpperCase() == _filterSiteName!.toUpperCase(),
+        )) {
+      _filterSiteName = null;
+      _invalidateFilterCache();
+    }
+    notifyListeners();
+  }
+
+  /// Reloads active schedule sites from Site Master (falling back to schedule_sites).
   Future<void> loadScheduleSites() async {
     try {
-      final fetched = await _supabaseService.getScheduleSites();
-      _scheduleSites = fetched;
+      final fetched = await _fetchMasterOrScheduleSites();
+      if (fetched != null && fetched.isNotEmpty) {
+        _scheduleSites = fetched;
+      }
       if (_filterSiteName != null &&
           !_scheduleSites.any(
             (s) => s.toUpperCase() == _filterSiteName!.toUpperCase(),

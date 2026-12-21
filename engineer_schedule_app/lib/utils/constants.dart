@@ -175,6 +175,7 @@ class DbTables {
   static const String maintenanceNotes = 'maintenance_notes';
   static const String keepNotes = 'keep_notes';
   static const String managedSites = 'managed_sites';
+  static const String siteMaster = 'site_master';
 }
 
 // ─── User Roles ───────────────────────────────────────────────────────────────

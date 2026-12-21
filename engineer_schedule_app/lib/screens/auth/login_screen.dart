@@ -4,8 +4,8 @@ import 'package:provider/provider.dart';
 import 'package:engineer_schedule_app/providers/auth_provider.dart';
 import 'package:engineer_schedule_app/utils/constants.dart';
 
-/// Full-featured login screen with Material 3 design, gradient header,
-/// form validation, loading state, and error handling via SnackBar.
+/// Clean, focused login screen with dynamic greeting derived locally from the
+/// entered login ID / email (no pre-login user lookup, zero clutter).
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -51,6 +51,42 @@ class _LoginScreenState extends State<LoginScreen>
     _passwordController.dispose();
     _animationController.dispose();
     super.dispose();
+  }
+
+  String _greetingName = '';
+
+  static String formatGreetingFromInput(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final local = trimmed.contains('@') ? trimmed.split('@').first : trimmed;
+    final cleaned = local
+        .replaceAll(RegExp(r'[^a-zA-Z\s._-]+'), ' ')
+        .replaceAll(RegExp(r'[._-]+'), ' ')
+        .trim();
+    if (cleaned.isEmpty) return '';
+
+    final parts = cleaned
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .map((part) {
+      var word = part;
+      // Strip leading title if typed (e.g. "mramarnath" -> "amarnath")
+      final lower = word.toLowerCase();
+      if (lower == 'mr' || lower == 'mrs' || lower == 'ms') {
+        return '';
+      }
+      if (lower.startsWith('mr') &&
+          !lower.startsWith('mri') &&
+          !lower.startsWith('mru') &&
+          word.length >= 5) {
+        word = word.substring(2);
+      }
+      if (word.isEmpty) return '';
+      return '${word[0].toUpperCase()}${word.substring(1).toLowerCase()}';
+    }).where((w) => w.isNotEmpty).toList();
+
+    if (parts.isEmpty) return '';
+    return parts.join(' ');
   }
 
   /// Validates email format using a simple regex.
@@ -125,23 +161,46 @@ class _LoginScreenState extends State<LoginScreen>
     final size = MediaQuery.of(context).size;
 
     return Scaffold(
+      backgroundColor: AppColors.background,
       body: SingleChildScrollView(
         child: Column(
           children: [
-            // ── Gradient Header ──────────────────────────────────────────
+            // ── Clean Gradient Header ────────────────────────────────────
             _buildHeader(size),
 
-            // ── Login Form ───────────────────────────────────────────────
+            // ── Login Form Card ──────────────────────────────────────────
             FadeTransition(
               opacity: _fadeAnimation,
               child: SlideTransition(
                 position: _slideAnimation,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.lg,
-                    vertical: AppSpacing.lg,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.lg,
+                        AppSpacing.lg,
+                        AppSpacing.lg,
+                        AppSpacing.xl,
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.all(24),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: AppColors.silverLight),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x0D0F172A),
+                              blurRadius: 18,
+                              offset: Offset(0, 8),
+                            ),
+                          ],
+                        ),
+                        child: _buildForm(),
+                      ),
+                    ),
                   ),
-                  child: _buildForm(),
                 ),
               ),
             ),
@@ -151,11 +210,12 @@ class _LoginScreenState extends State<LoginScreen>
     );
   }
 
-  /// Gradient header with app logo and title.
+  /// Clean gradient header with app logo and brand mark only.
   Widget _buildHeader(Size size) {
+    final headerHeight = (size.height * 0.28).clamp(180.0, 240.0);
     return Container(
       width: double.infinity,
-      height: size.height * 0.35,
+      height: headerHeight,
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topLeft,
@@ -176,8 +236,8 @@ class _LoginScreenState extends State<LoginScreen>
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(
-              width: 90,
-              height: 90,
+              width: 82,
+              height: 82,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(color: AppColors.accentSilver, width: 2),
@@ -196,8 +256,8 @@ class _LoginScreenState extends State<LoginScreen>
                   cacheWidth: 256,
                   cacheHeight: 256,
                   errorBuilder: (_, __, ___) => const Icon(
-                    Icons.precision_manufacturing_rounded,
-                    size: 48,
+                    Icons.person_outline_rounded,
+                    size: 42,
                     color: Colors.white,
                   ),
                 ),
@@ -213,52 +273,61 @@ class _LoginScreenState extends State<LoginScreen>
                 letterSpacing: 1.5,
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              'ENGINEERING FLOW SOLUTIONS',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: Colors.white.withValues(alpha: 0.85),
-                letterSpacing: 0.8,
-              ),
-            ),
           ],
         ),
       ),
     );
   }
 
-  /// The login form card with email, password, and submit button.
+  /// Neat login form with live personal greeting from the entered login ID.
   Widget _buildForm() {
+    final greetingText =
+        _greetingName.isEmpty ? 'Welcome' : 'Hi, Mr. $_greetingName';
+
     return Form(
       key: _formKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            'Welcome Back',
-            style: AppTextStyles.heading2,
-            textAlign: TextAlign.center,
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 180),
+            child: Text(
+              greetingText,
+              key: ValueKey<String>(greetingText),
+              style: AppTextStyles.heading2.copyWith(
+                color: AppColors.primaryDark,
+              ),
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
           const SizedBox(height: AppSpacing.xs),
-          const Text(
-            'Sign in to continue',
+          Text(
+            _greetingName.isEmpty
+                ? 'Enter your login ID to continue'
+                : 'Sign in to continue',
             style: AppTextStyles.bodySmall,
             textAlign: TextAlign.center,
           ),
-          const SizedBox(height: AppSpacing.xl),
+          const SizedBox(height: AppSpacing.lg),
 
-          // ── Email Field ────────────────────────────────────────────
+          // ── Login ID / Email Field ───────────────────────────────────
           TextFormField(
             controller: _emailController,
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
             validator: _validateEmail,
+            onChanged: (value) {
+              final next = formatGreetingFromInput(value);
+              if (next != _greetingName) {
+                setState(() => _greetingName = next);
+              }
+            },
             decoration: const InputDecoration(
-              labelText: 'Email',
-              hintText: 'you@example.com',
-              prefixIcon: Icon(Icons.email_outlined),
+              labelText: 'Login ID / Email',
+              hintText: 'name@example.com',
+              prefixIcon: Icon(Icons.person_outline_rounded),
             ),
           ),
           const SizedBox(height: AppSpacing.md),
