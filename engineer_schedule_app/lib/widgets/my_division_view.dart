@@ -20,6 +20,7 @@ class MyDivisionView extends StatefulWidget {
 
 class _MyDivisionViewState extends State<MyDivisionView> {
   final TextEditingController _logSearchCtrl = TextEditingController();
+  String? _lastScopeKey;
 
   @override
   void initState() {
@@ -110,18 +111,24 @@ class _MyDivisionViewState extends State<MyDivisionView> {
     final allowedDivisionSites = auth.profile?.allowedDivisionSites ?? const [];
     final isAdmin = auth.isAdmin;
 
+    final scopeKey =
+        '$isAdmin|${allowedDivisions.join(',')}|${allowedDivisionSites.join(',')}';
+
     return Consumer<DivisionProvider>(
       builder: (context, division, _) {
-        // Keep provider division & site scope synced with authenticated user profile
-        // without calling notifyListeners synchronously during build.
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          division.applyAccessScope(
-            isAdmin: isAdmin,
-            allowedDivisions: allowedDivisions,
-            allowedDivisionSites: allowedDivisionSites,
-          );
-        });
+        // Keep provider division & site scope synced only when it changes
+        // (avoids scheduling a post-frame callback on every scroll/keystroke).
+        if (_lastScopeKey != scopeKey) {
+          _lastScopeKey = scopeKey;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            division.applyAccessScope(
+              isAdmin: isAdmin,
+              allowedDivisions: allowedDivisions,
+              allowedDivisionSites: allowedDivisionSites,
+            );
+          });
+        }
 
         if (!isAdmin &&
             allowedDivisions.isEmpty &&
@@ -391,9 +398,11 @@ class _MyDivisionViewState extends State<MyDivisionView> {
     final selectedReg = regionChoices.contains(division.selectedDivisionRegion)
         ? division.selectedDivisionRegion
         : 'ALL';
-    final divisions = selectedReg == 'ALL'
-        ? snap.computeDivisionSummaries()
-        : snap.computeDivisionSummaries(region: selectedReg);
+    final divisions = selectedReg == division.selectedDivisionRegion
+        ? division.divisionSummariesForSelectedRegion()
+        : (selectedReg == 'ALL'
+            ? snap.computeDivisionSummaries()
+            : snap.computeDivisionSummaries(region: selectedReg));
     final showKaRotation =
         (selectedReg == 'ALL' || selectedReg == 'Karnataka') &&
             snap.kaRotation.isNotEmpty;
@@ -413,7 +422,7 @@ class _MyDivisionViewState extends State<MyDivisionView> {
       key: const PageStorageKey('div_tab_overview'),
       padding: const EdgeInsets.all(14),
       children: [
-        _SectionLabel('OVERALL MAINTENANCE COMPLAINT STATUS'),
+        const _SectionLabel('OVERALL MAINTENANCE COMPLAINT STATUS'),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -465,7 +474,7 @@ class _MyDivisionViewState extends State<MyDivisionView> {
           ],
         ),
         const SizedBox(height: 18),
-        _SectionLabel('1. REGIONS'),
+        const _SectionLabel('1. REGIONS'),
         const SizedBox(height: 8),
         for (final r in regionSummaries) ...[
           Builder(
@@ -550,7 +559,7 @@ class _MyDivisionViewState extends State<MyDivisionView> {
           ),
         ],
         const SizedBox(height: 14),
-        _SectionLabel('2. DIVISIONS & SITES'),
+        const _SectionLabel('2. DIVISIONS & SITES'),
         const SizedBox(height: 8),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -609,7 +618,7 @@ class _MyDivisionViewState extends State<MyDivisionView> {
         ],
         if (showKaRotation) ...[
           const SizedBox(height: 8),
-          _SectionLabel(
+          const _SectionLabel(
             'KARNATAKA MONTHLY VISIT ROTATION (UNTIL NEW ENGINEER IS ASSIGNED)',
           ),
           const SizedBox(height: 8),
@@ -680,7 +689,7 @@ class _MyDivisionViewState extends State<MyDivisionView> {
         ],
         if (leads.isNotEmpty || matrix.isNotEmpty) ...[
           const SizedBox(height: 14),
-          _SectionLabel('3. DIVISION LEADS & SITE CONTACTS'),
+          const _SectionLabel('3. DIVISION LEADS & SITE CONTACTS'),
           const SizedBox(height: 8),
           for (final l in leads)
             Card(
@@ -927,7 +936,7 @@ class _MyDivisionViewState extends State<MyDivisionView> {
                           siteSummaries[i].site.division,
                         ))
                       IconButton(
-                        icon: Icon(
+                        icon: const Icon(
                           Icons.add_circle_outline_rounded,
                           color: AppColors.success,
                           size: 20,
@@ -985,177 +994,189 @@ class _MyDivisionViewState extends State<MyDivisionView> {
     final matching = division.siteViewComplaints;
     final counts = division.siteViewCounts;
 
-    return ListView(
+    return ListView.builder(
       key: const PageStorageKey('div_tab_site_view'),
       padding: const EdgeInsets.all(14),
-      children: [
-        Card(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: AppColors.silverLight),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'SITE VIEW FILTERS',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.silverDark,
-                          letterSpacing: 0.7,
-                        ),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: division.clearSiteViewFilters,
-                      child: const Text('Clear Filters'),
-                    ),
-                  ],
+      itemCount: matching.isEmpty ? 2 : 1 + matching.length,
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Card(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(color: AppColors.silverLight),
                 ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        key: ValueKey('sv_reg_${division.svRegion}'),
-                        initialValue: regOptions.contains(division.svRegion)
-                            ? division.svRegion
-                            : 'All',
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Region',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                        ),
-                        items: regOptions
-                            .map((r) => DropdownMenuItem(
-                                value: r,
-                                child: Text(r, overflow: TextOverflow.ellipsis)))
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) {
-                            division.setSiteViewFilters(region: v);
-                          }
-                        },
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'SITE VIEW FILTERS',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.silverDark,
+                                letterSpacing: 0.7,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: division.clearSiteViewFilters,
+                            child: const Text('Clear Filters'),
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        key: ValueKey('sv_div_${division.svDivision}'),
-                        initialValue: divOptions.contains(division.svDivision)
-                            ? division.svDivision
-                            : 'All',
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Division',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                        ),
-                        items: divOptions
-                            .map((d) => DropdownMenuItem(
-                                value: d,
-                                child: Text(d, overflow: TextOverflow.ellipsis)))
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) {
-                            division.setSiteViewFilters(division: v);
-                          }
-                        },
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              key: ValueKey('sv_reg_${division.svRegion}'),
+                              initialValue: regOptions.contains(division.svRegion)
+                                  ? division.svRegion
+                                  : 'All',
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Region',
+                                isDense: true,
+                                border: OutlineInputBorder(),
+                              ),
+                              items: regOptions
+                                  .map((r) => DropdownMenuItem(
+                                      value: r,
+                                      child: Text(r,
+                                          overflow: TextOverflow.ellipsis)))
+                                  .toList(),
+                              onChanged: (v) {
+                                if (v != null) {
+                                  division.setSiteViewFilters(region: v);
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              key: ValueKey('sv_div_${division.svDivision}'),
+                              initialValue: divOptions.contains(division.svDivision)
+                                  ? division.svDivision
+                                  : 'All',
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Division',
+                                isDense: true,
+                                border: OutlineInputBorder(),
+                              ),
+                              items: divOptions
+                                  .map((d) => DropdownMenuItem(
+                                      value: d,
+                                      child: Text(d,
+                                          overflow: TextOverflow.ellipsis)))
+                                  .toList(),
+                              onChanged: (v) {
+                                if (v != null) {
+                                  division.setSiteViewFilters(division: v);
+                                }
+                              },
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              key: ValueKey('sv_site_${division.svSite}'),
+                              initialValue: siteOptions.contains(division.svSite)
+                                  ? division.svSite
+                                  : 'All',
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Site',
+                                isDense: true,
+                                border: OutlineInputBorder(),
+                              ),
+                              items: siteOptions
+                                  .map((s) => DropdownMenuItem(
+                                      value: s,
+                                      child: Text(s,
+                                          overflow: TextOverflow.ellipsis)))
+                                  .toList(),
+                              onChanged: (v) {
+                                if (v != null) {
+                                  division.setSiteViewFilters(site: v);
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              key: ValueKey('sv_st_${division.svStatus}'),
+                              initialValue: statusOptions.contains(division.svStatus)
+                                  ? division.svStatus
+                                  : 'All',
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Status',
+                                isDense: true,
+                                border: OutlineInputBorder(),
+                              ),
+                              items: statusOptions
+                                  .map((s) => DropdownMenuItem(
+                                      value: s,
+                                      child: Text(s,
+                                          overflow: TextOverflow.ellipsis)))
+                                  .toList(),
+                              onChanged: (v) {
+                                if (v != null) {
+                                  division.setSiteViewFilters(status: v);
+                                }
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(child: _CountsPillRow(counts: counts)),
+                          if (canEdit && division.canCreateComplaints)
+                            FilledButton.icon(
+                              onPressed: () => showLogComplaintDialog(
+                                context,
+                                division,
+                                initialSite: division.svSite != 'All'
+                                    ? division.svSite
+                                    : null,
+                              ),
+                              icon: const Icon(Icons.add_rounded, size: 16),
+                              label: const Text('Add'),
+                              style: FilledButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                backgroundColor: AppColors.primary,
+                                foregroundColor: Colors.white,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        key: ValueKey('sv_site_${division.svSite}'),
-                        initialValue: siteOptions.contains(division.svSite)
-                            ? division.svSite
-                            : 'All',
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Site',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                        ),
-                        items: siteOptions
-                            .map((s) => DropdownMenuItem(
-                                value: s,
-                                child: Text(s, overflow: TextOverflow.ellipsis)))
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) {
-                            division.setSiteViewFilters(site: v);
-                          }
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        key: ValueKey('sv_st_${division.svStatus}'),
-                        initialValue: statusOptions.contains(division.svStatus)
-                            ? division.svStatus
-                            : 'All',
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Status',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                        ),
-                        items: statusOptions
-                            .map((s) => DropdownMenuItem(
-                                value: s,
-                                child: Text(s, overflow: TextOverflow.ellipsis)))
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) {
-                            division.setSiteViewFilters(status: v);
-                          }
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(child: _CountsPillRow(counts: counts)),
-                    if (canEdit && division.canCreateComplaints)
-                      FilledButton.icon(
-                        onPressed: () => showLogComplaintDialog(
-                          context,
-                          division,
-                          initialSite: division.svSite != 'All'
-                              ? division.svSite
-                              : null,
-                        ),
-                        icon: const Icon(Icons.add_rounded, size: 16),
-                        label: const Text('Add'),
-                        style: FilledButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        if (matching.isEmpty)
-          const Padding(
+              ),
+              const SizedBox(height: 12),
+            ],
+          );
+        }
+        if (matching.isEmpty) {
+          return const Padding(
             padding: EdgeInsets.symmetric(vertical: 36),
             child: Center(
               child: Text(
@@ -1163,21 +1184,22 @@ class _MyDivisionViewState extends State<MyDivisionView> {
                 style: AppTextStyles.bodyMedium,
               ),
             ),
-          )
-        else
-          for (final c in matching) ...[
-            TrackerComplaintCard(
-              complaint: c,
-              canEdit: canEdit && division.canMutateDivision(c.division),
-              canDelete: canDelete && division.canMutateDivision(c.division),
-              readOnlyBadge: !division.isAdminScope &&
-                  !division.canMutateDivision(c.division),
-              onUpdate: () => showUpdateComplaintDialog(context, division, c),
-              onDelete: () => _confirmDeleteComplaint(context, division, c),
-            ),
-            const SizedBox(height: 10),
-          ],
-      ],
+          );
+        }
+        final c = matching[index - 1];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: TrackerComplaintCard(
+            complaint: c,
+            canEdit: canEdit && division.canMutateDivision(c.division),
+            canDelete: canDelete && division.canMutateDivision(c.division),
+            readOnlyBadge: !division.isAdminScope &&
+                !division.canMutateDivision(c.division),
+            onUpdate: () => showUpdateComplaintDialog(context, division, c),
+            onDelete: () => _confirmDeleteComplaint(context, division, c),
+          ),
+        );
+      },
     );
   }
 
@@ -1198,146 +1220,157 @@ class _MyDivisionViewState extends State<MyDivisionView> {
     final divOptions = ['All', ...snap.dropdowns.divisions];
     final statusOptions = ['All', ...snap.dropdowns.statuses];
 
-    return ListView(
+    return ListView.builder(
       key: const PageStorageKey('div_tab_complaint_log'),
       padding: const EdgeInsets.all(14),
-      children: [
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.silverLight),
-          ),
-          child: Column(
+      itemCount: matching.isEmpty ? 2 : 1 + matching.length,
+      itemBuilder: (context, index) {
+        if (index == 0) {
+          return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppColors.forestMint,
-                      borderRadius: BorderRadius.circular(6),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.silverLight),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: AppColors.forestMint,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            'Next ID: ${snap.nextId}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.primaryDark,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Cost: ₹${counts.totalCost.toStringAsFixed(0)}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        FilterChip(
+                          label: const Text('Active Only'),
+                          selected: division.logActiveOnly,
+                          onSelected: (val) =>
+                              division.setLogFilters(activeOnly: val),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        if (canEdit && division.canCreateComplaints) ...[
+                          const SizedBox(width: 8),
+                          FilledButton.icon(
+                            onPressed: () =>
+                                showLogComplaintDialog(context, division),
+                            icon: const Icon(Icons.add_rounded, size: 16),
+                            label: const Text('Log Complaint'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              foregroundColor: Colors.white,
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
-                    child: Text(
-                      'Next ID: ${snap.nextId}',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.primaryDark,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Cost: ₹${counts.totalCost.toStringAsFixed(0)}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  FilterChip(
-                    label: const Text('Active Only'),
-                    selected: division.logActiveOnly,
-                    onSelected: (val) => division.setLogFilters(activeOnly: val),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  if (canEdit && division.canCreateComplaints) ...[
-                    const SizedBox(width: 8),
-                    FilledButton.icon(
-                      onPressed: () => showLogComplaintDialog(context, division),
-                      icon: const Icon(Icons.add_rounded, size: 16),
-                      label: const Text('Log Complaint'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: Colors.white,
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
+                    const SizedBox(height: 8),
+                    _CountsPillRow(counts: counts),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _logSearchCtrl,
+                      onChanged: division.setLogSearchQuery,
+                      decoration: InputDecoration(
+                        hintText:
+                            'Search ID, site, department, brand, description...',
+                        prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                        suffixIcon: division.logSearchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, size: 16),
+                                onPressed: () {
+                                  _logSearchCtrl.clear();
+                                  division.setLogSearchQuery('');
+                                },
+                              )
+                            : null,
+                        isDense: true,
+                        filled: true,
+                        fillColor: AppColors.surfaceSilver,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          borderSide:
+                              const BorderSide(color: AppColors.silverLight),
                         ),
                       ),
                     ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 8),
-              _CountsPillRow(counts: counts),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _logSearchCtrl,
-                onChanged: division.setLogSearchQuery,
-                decoration: InputDecoration(
-                  hintText:
-                      'Search ID, site, department, brand, description...',
-                  prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                  suffixIcon: division.logSearchQuery.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(Icons.clear, size: 16),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        _CompactDropdown(
+                          value: regOptions.contains(division.logRegionFilter)
+                              ? division.logRegionFilter
+                              : 'All',
+                          items: regOptions,
+                          prefix: 'Region',
+                          onChanged: (v) => division.setLogFilters(region: v),
+                        ),
+                        _CompactDropdown(
+                          value: divOptions.contains(division.logDivisionFilter)
+                              ? division.logDivisionFilter
+                              : 'All',
+                          items: divOptions,
+                          prefix: 'Div',
+                          onChanged: (v) => division.setLogFilters(division: v),
+                        ),
+                        _CompactDropdown(
+                          value: statusOptions.contains(division.logStatusFilter)
+                              ? division.logStatusFilter
+                              : 'All',
+                          items: statusOptions,
+                          prefix: 'Status',
+                          onChanged: (v) => division.setLogFilters(status: v),
+                        ),
+                        TextButton(
                           onPressed: () {
                             _logSearchCtrl.clear();
-                            division.setLogSearchQuery('');
+                            division.clearLogFilters();
                           },
-                        )
-                      : null,
-                  isDense: true,
-                  filled: true,
-                  fillColor: AppColors.surfaceSilver,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide: const BorderSide(color: AppColors.silverLight),
-                  ),
+                          child: const Text('Show All'),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  _CompactDropdown(
-                    value: regOptions.contains(division.logRegionFilter)
-                        ? division.logRegionFilter
-                        : 'All',
-                    items: regOptions,
-                    prefix: 'Region',
-                    onChanged: (v) => division.setLogFilters(region: v),
-                  ),
-                  _CompactDropdown(
-                    value: divOptions.contains(division.logDivisionFilter)
-                        ? division.logDivisionFilter
-                        : 'All',
-                    items: divOptions,
-                    prefix: 'Div',
-                    onChanged: (v) => division.setLogFilters(division: v),
-                  ),
-                  _CompactDropdown(
-                    value: statusOptions.contains(division.logStatusFilter)
-                        ? division.logStatusFilter
-                        : 'All',
-                    items: statusOptions,
-                    prefix: 'Status',
-                    onChanged: (v) => division.setLogFilters(status: v),
-                  ),
-                  TextButton(
-                    onPressed: () {
-                      _logSearchCtrl.clear();
-                      division.clearLogFilters();
-                    },
-                    child: const Text('Show All'),
-                  ),
-                ],
-              ),
+              const SizedBox(height: 12),
             ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        if (matching.isEmpty)
-          const Padding(
+          );
+        }
+        if (matching.isEmpty) {
+          return const Padding(
             padding: EdgeInsets.symmetric(vertical: 36),
             child: Center(
               child: Text(
@@ -1345,21 +1378,22 @@ class _MyDivisionViewState extends State<MyDivisionView> {
                 style: AppTextStyles.bodyMedium,
               ),
             ),
-          )
-        else
-          for (final c in matching) ...[
-            TrackerComplaintCard(
-              complaint: c,
-              canEdit: canEdit && division.canMutateDivision(c.division),
-              canDelete: canDelete && division.canMutateDivision(c.division),
-              readOnlyBadge: !division.isAdminScope &&
-                  !division.canMutateDivision(c.division),
-              onUpdate: () => showUpdateComplaintDialog(context, division, c),
-              onDelete: () => _confirmDeleteComplaint(context, division, c),
-            ),
-            const SizedBox(height: 10),
-          ],
-      ],
+          );
+        }
+        final c = matching[index - 1];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: TrackerComplaintCard(
+            complaint: c,
+            canEdit: canEdit && division.canMutateDivision(c.division),
+            canDelete: canDelete && division.canMutateDivision(c.division),
+            readOnlyBadge: !division.isAdminScope &&
+                !division.canMutateDivision(c.division),
+            onUpdate: () => showUpdateComplaintDialog(context, division, c),
+            onDelete: () => _confirmDeleteComplaint(context, division, c),
+          ),
+        );
+      },
     );
   }
 

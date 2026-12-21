@@ -89,6 +89,7 @@ class ZonalProvider extends ChangeNotifier {
   final ZonalService _service;
   final SiteMasterService? _siteMasterService;
   final bool _loadCashHistory;
+  final bool _loadComplaints;
   RealtimeChannel? _subscription;
   Timer? _realtimeDebounce;
   bool _isInitializing = false;
@@ -103,9 +104,11 @@ class ZonalProvider extends ChangeNotifier {
     SiteMasterService? siteMasterService,
     List<Site>? initialSites,
     bool loadCashHistory = true,
+    bool loadComplaints = true,
   })  : _service = service ?? ZonalService(),
         _siteMasterService = siteMasterService,
         _loadCashHistory = loadCashHistory,
+        _loadComplaints = loadComplaints,
         _sites = initialSites ?? const [] {
     _cashSiteId = _sites.isNotEmpty ? _sites.first.id : '';
     _initNozzles();
@@ -389,8 +392,9 @@ class ZonalProvider extends ChangeNotifier {
               .then<List<SiteMasterEntry>?>((v) => v)
               .catchError((_) => null)
           : Future<List<SiteMasterEntry>?>.value(null);
-      final sitesFuture = _service.fetchSites(userId: _currentUserId);
-      final complaintsFuture = _service.fetchComplaints(userId: _currentUserId);
+      final complaintsFuture = _loadComplaints
+          ? _service.fetchComplaints(userId: _currentUserId)
+          : Future<List<MaintenanceComplaint>>.value(const []);
       final historyFuture = _loadCashHistory
           ? _service
               .fetchVerificationHistory(userId: _currentUserId)
@@ -398,17 +402,17 @@ class ZonalProvider extends ChangeNotifier {
           : Future.value(<CashVerification>[]);
 
       final results = await Future.wait([
-        sitesFuture,
+        masterFuture,
         complaintsFuture,
         historyFuture,
-        masterFuture,
       ]);
 
-      final fetchedMaster = results[3] as List<SiteMasterEntry>?;
+      final fetchedMaster = results[0] as List<SiteMasterEntry>?;
       if (fetchedMaster != null && fetchedMaster.isNotEmpty) {
         _sites = _scopeMasterSitesToZonal(fetchedMaster);
       } else {
-        _sites = results[0] as List<Site>;
+        // Only fall back to legacy public.sites when site_master is unavailable/empty.
+        _sites = await _service.fetchSites(userId: _currentUserId);
       }
       if (_sites.isEmpty) {
         _cashSiteId = '';
@@ -419,15 +423,17 @@ class ZonalProvider extends ChangeNotifier {
           !_sites.any((s) => s.id == _filterSiteId)) {
         _filterSiteId = 'ALL';
       }
-      _allComplaints = results[1] as List<MaintenanceComplaint>;
-      _invalidateComplaintsCache(includeBreakdowns: true);
+      if (_loadComplaints) {
+        _allComplaints = results[1] as List<MaintenanceComplaint>;
+        _invalidateComplaintsCache(includeBreakdowns: true);
+        if (_subscription == null) {
+          _setupRealtime();
+        }
+      }
       if (_loadCashHistory) {
         _history = results[2] as List<CashVerification>;
       }
       _error = null;
-      if (_subscription == null) {
-        _setupRealtime();
-      }
       _hasInitialized = true;
     } catch (e) {
       _error = e.toString();
@@ -698,21 +704,29 @@ class ZonalProvider extends ChangeNotifier {
   // ─── Cash Checking Form Mutators ────────────────────────────────────────────
 
   void setCashSiteId(String siteId) {
+    if (_cashSiteId == siteId) return;
     _cashSiteId = siteId;
     notifyListeners();
   }
 
   void setCashEntryDate(DateTime date) {
+    if (_cashEntryDate.year == date.year &&
+        _cashEntryDate.month == date.month &&
+        _cashEntryDate.day == date.day) {
+      return;
+    }
     _cashEntryDate = date;
     notifyListeners();
   }
 
   void setCashRemarks(String remarks) {
+    if (_cashRemarks == remarks) return;
     _cashRemarks = remarks;
     notifyListeners();
   }
 
   void setActiveNozzleIndex(int index) {
+    if (index == _activeNozzleIndex) return;
     if (index >= 0 && index < nozzleNames.length) {
       _activeNozzleIndex = index;
       notifyListeners();

@@ -9,6 +9,7 @@ class AuthProvider extends ChangeNotifier {
   ProfileModel? _profile;
   bool _isLoading = false;
   String? _error;
+  Future<void>? _profileLoadInFlight;
 
   // ── Getters ──────────────────────────────────────────────────────────────
 
@@ -87,11 +88,25 @@ class AuthProvider extends ChangeNotifier {
   }
 
   /// Loads the profile for the currently authenticated user.
-  /// No-op if no user session exists.
-  Future<void> loadProfile() async {
-    final userId = _supabaseService.currentUser?.id;
-    if (userId == null) return;
+  /// Deduplicates concurrent calls so startup listeners never double-fetch.
+  Future<void> loadProfile() {
+    final inFlight = _profileLoadInFlight;
+    if (inFlight != null) return inFlight;
 
+    final userId = _supabaseService.currentUser?.id;
+    if (userId == null) return Future<void>.value();
+
+    final future = _fetchProfile(userId);
+    _profileLoadInFlight = future;
+    future.whenComplete(() {
+      if (identical(_profileLoadInFlight, future)) {
+        _profileLoadInFlight = null;
+      }
+    });
+    return future;
+  }
+
+  Future<void> _fetchProfile(String userId) async {
     _isLoading = true;
     _error = null;
     notifyListeners();

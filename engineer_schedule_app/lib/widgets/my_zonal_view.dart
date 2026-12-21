@@ -199,6 +199,33 @@ class _CashVerificationFormState extends State<_CashVerificationForm> {
     }
   }
 
+  void _clearAllControllers() {
+    _remarksCtrl.clear();
+    for (final c in _openCtrls.values) {
+      c.clear();
+    }
+    for (final c in _closeCtrls.values) {
+      c.clear();
+    }
+    for (final c in _cardCtrls.values) {
+      c.clear();
+    }
+    for (final c in _upiCtrls.values) {
+      c.clear();
+    }
+    for (final c in _expCtrls.values) {
+      c.clear();
+    }
+    for (final c in _remarkCtrls.values) {
+      c.clear();
+    }
+    for (final m in _denomCtrls.values) {
+      for (final c in m.values) {
+        c.clear();
+      }
+    }
+  }
+
   @override
   void dispose() {
     _remarksCtrl.dispose();
@@ -712,6 +739,7 @@ class _CashVerificationFormState extends State<_CashVerificationForm> {
                   : () async {
                       try {
                         await zonal.submitCashVerification();
+                        _clearAllControllers();
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(

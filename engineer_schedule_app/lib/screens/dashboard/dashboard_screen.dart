@@ -388,18 +388,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
     if (!mounted) return;
 
-    if (themeProvider != null) {
-      await themeProvider.syncFromProfile(authProvider.profile);
-      if (!mounted) return;
-      if (!_hasUserNavigated) {
-        setState(() {
-          _applyDefaultOpeningTab(themeProvider.defaultOpeningTab, authProvider);
-          _hasAppliedDefaultTab = true;
-        });
-      }
-    }
-
     final futures = <Future<void>>[];
+
+    if (themeProvider != null) {
+      if (!_hasUserNavigated && authProvider.profile != null) {
+        _applyDefaultOpeningTab(themeProvider.defaultOpeningTab, authProvider);
+        _hasAppliedDefaultTab = true;
+      }
+      futures.add(
+        themeProvider.syncFromProfile(authProvider.profile).then((_) {
+          if (!mounted || _hasUserNavigated) return;
+          setState(() {
+            _applyDefaultOpeningTab(
+              themeProvider.defaultOpeningTab,
+              authProvider,
+            );
+            _hasAppliedDefaultTab = true;
+          });
+        }),
+      );
+    }
 
     if (authProvider.canView(AppTab.maintenanceNotes)) {
       final notesProvider =

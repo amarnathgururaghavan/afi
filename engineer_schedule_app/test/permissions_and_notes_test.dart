@@ -570,7 +570,7 @@ void main() {
         const customPerms = UserPermissions({
           AppTab.maintenanceNotes: TabPermission.viewOnly,
           AppTab.keepNotes:
-              const TabPermission(view: true, edit: true, delete: false),
+              TabPermission(view: true, edit: true, delete: false),
           AppTab.schedule: TabPermission.none,
           AppTab.zonalComplaints: TabPermission.none,
           AppTab.zonalCash: TabPermission.none,
@@ -580,7 +580,7 @@ void main() {
         });
 
         final auth = _FakeAuthProvider(
-          profile: ProfileModel(
+          profile: const ProfileModel(
             id: 'u2',
             email: 'user1@test.com',
             fullName: 'Nandakumar R',

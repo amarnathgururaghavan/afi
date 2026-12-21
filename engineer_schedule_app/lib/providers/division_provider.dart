@@ -96,6 +96,8 @@ class DivisionProvider extends ChangeNotifier {
 
   // Memoized derived caches
   List<TrackerRegionSummary>? _cachedRegionSummaries;
+  Map<String, List<TrackerDivisionSummary>> _cachedDivisionSummariesByRegion =
+      {};
   List<TrackerComplaint>? _cachedSiteViewComplaints;
   TrackerStatusCounts? _cachedSiteViewCounts;
   List<TrackerComplaint>? _cachedLogComplaints;
@@ -155,8 +157,10 @@ class DivisionProvider extends ChangeNotifier {
   List<TrackerDivisionSummary> divisionSummariesForSelectedRegion() {
     final snap = _snapshot;
     if (snap == null) return const [];
-    return snap.computeDivisionSummaries(
-      region: _selectedDivisionRegion,
+    final key = _selectedDivisionRegion;
+    return _cachedDivisionSummariesByRegion.putIfAbsent(
+      key,
+      () => List.unmodifiable(snap.computeDivisionSummaries(region: key)),
     );
   }
 
@@ -410,6 +414,7 @@ class DivisionProvider extends ChangeNotifier {
 
   void _invalidateCaches() {
     _cachedRegionSummaries = null;
+    _cachedDivisionSummariesByRegion = {};
     _cachedSiteViewComplaints = null;
     _cachedSiteViewCounts = null;
     _cachedLogComplaints = null;
@@ -810,21 +815,27 @@ class DivisionProvider extends ChangeNotifier {
     String? site,
     String? status,
   }) {
-    if (region != null) {
+    bool changed = false;
+    if (region != null && region != _svRegion) {
       _svRegion = region;
       _svDivision = 'All';
       _svSite = 'All';
+      changed = true;
     }
-    if (division != null) {
+    if (division != null && division != _svDivision) {
       _svDivision = division;
       _svSite = 'All';
+      changed = true;
     }
-    if (site != null) {
+    if (site != null && site != _svSite) {
       _svSite = site;
+      changed = true;
     }
-    if (status != null) {
+    if (status != null && status != _svStatus) {
       _svStatus = status;
+      changed = true;
     }
+    if (!changed) return;
     _cachedSiteViewComplaints = null;
     _cachedSiteViewCounts = null;
     notifyListeners();
@@ -848,13 +859,25 @@ class DivisionProvider extends ChangeNotifier {
     String? status,
     bool? activeOnly,
   }) {
-    if (region != null) {
+    bool changed = false;
+    if (region != null && region != _logRegionFilter) {
       _logRegionFilter = region;
       _logDivisionFilter = 'All';
+      changed = true;
     }
-    if (division != null) _logDivisionFilter = division;
-    if (status != null) _logStatusFilter = status;
-    if (activeOnly != null) _logActiveOnly = activeOnly;
+    if (division != null && division != _logDivisionFilter) {
+      _logDivisionFilter = division;
+      changed = true;
+    }
+    if (status != null && status != _logStatusFilter) {
+      _logStatusFilter = status;
+      changed = true;
+    }
+    if (activeOnly != null && activeOnly != _logActiveOnly) {
+      _logActiveOnly = activeOnly;
+      changed = true;
+    }
+    if (!changed) return;
     _cachedLogComplaints = null;
     _cachedLogCounts = null;
     notifyListeners();
@@ -877,13 +900,25 @@ class DivisionProvider extends ChangeNotifier {
     String? division,
     String? zone,
   }) {
-    if (searchQuery != null) _masterSearchQuery = searchQuery;
-    if (region != null) {
+    bool changed = false;
+    if (searchQuery != null && searchQuery != _masterSearchQuery) {
+      _masterSearchQuery = searchQuery;
+      changed = true;
+    }
+    if (region != null && region != _masterRegionFilter) {
       _masterRegionFilter = region;
       _masterDivisionFilter = 'All';
+      changed = true;
     }
-    if (division != null) _masterDivisionFilter = division;
-    if (zone != null) _masterZoneFilter = zone;
+    if (division != null && division != _masterDivisionFilter) {
+      _masterDivisionFilter = division;
+      changed = true;
+    }
+    if (zone != null && zone != _masterZoneFilter) {
+      _masterZoneFilter = zone;
+      changed = true;
+    }
+    if (!changed) return;
     notifyListeners();
   }
 

@@ -271,153 +271,174 @@ class _MaintenanceSiteMasterViewState extends State<MaintenanceSiteMasterView> {
             _syncOtherProviders(context, division, auth);
           },
           color: AppColors.primary,
-          child: ListView(
+          child: ListView.builder(
             key: const PageStorageKey('settings_site_master'),
             padding: const EdgeInsets.all(14),
-            children: [
-              // Admin Add Site Header Bar (visible to Admin ONLY)
-              if (auth.isAdmin) ...[
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.silverLight),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.hub_rounded,
-                        color: AppColors.primary,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Common base for Schedule, Cash Checking & Maintenance Tracker',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton.icon(
-                        onPressed: () =>
-                            _openSiteFormDialog(context, division, auth),
-                        icon: const Icon(Icons.add_location_alt_rounded,
-                            size: 16),
-                        label: const Text('Add Site'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: Colors.white,
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
-              Card(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: const BorderSide(color: AppColors.silverLight),
-                ),
-                child: ExpansionTile(
-                  key: const PageStorageKey('settings_site_master_refs'),
-                  title: const Text(
-                    'GSheet Dropdown Reference Lists',
-                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: const Text(
-                    'Dropdown reference lists for sites and complaints',
-                    style: TextStyle(fontSize: 11.5),
-                  ),
-                  childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+            itemCount: 1 + filtered.length,
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _RefListRow('Regions', dd.regions),
-                    _RefListRow('Divisions (8)', kAllMaintenanceDivisions),
-                    _RefListRow('Zones (7 TN + KA)', zoneOptions),
-                    _RefListRow('Statuses', dd.statuses),
-                    _RefListRow('Departments', dd.departments),
-                    _RefListRow('Priorities', dd.priorities),
-                    _RefListRow('Brands', dd.brands),
-                    _RefListRow('Attended By', dd.attendedByList),
+                    // Admin Add Site Header Bar (visible to Admin ONLY)
+                    if (auth.isAdmin) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.silverLight),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.hub_rounded,
+                              color: AppColors.primary,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            const Expanded(
+                              child: Text(
+                                'Common base for Schedule, Cash Checking & Maintenance Tracker',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            FilledButton.icon(
+                              onPressed: () =>
+                                  _openSiteFormDialog(context, division, auth),
+                              icon: const Icon(Icons.add_location_alt_rounded,
+                                  size: 16),
+                              label: const Text('Add Site'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.primary,
+                                foregroundColor: Colors.white,
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    Card(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: const BorderSide(color: AppColors.silverLight),
+                      ),
+                      child: ExpansionTile(
+                        key: const PageStorageKey('settings_site_master_refs'),
+                        title: const Text(
+                          'GSheet Dropdown Reference Lists',
+                          style: TextStyle(
+                              fontSize: 13.5, fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: const Text(
+                          'Dropdown reference lists for sites and complaints',
+                          style: TextStyle(fontSize: 11.5),
+                        ),
+                        childrenPadding:
+                            const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                        children: [
+                          _RefListRow('Regions', dd.regions),
+                          const _RefListRow(
+                            'Divisions (8)',
+                            kAllMaintenanceDivisions,
+                          ),
+                          _RefListRow('Zones (7 TN + KA)', zoneOptions),
+                          _RefListRow('Statuses', dd.statuses),
+                          _RefListRow('Departments', dd.departments),
+                          _RefListRow('Priorities', dd.priorities),
+                          _RefListRow('Brands', dd.brands),
+                          _RefListRow('Attended By', dd.attendedByList),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _searchCtrl,
+                      onChanged: (v) =>
+                          division.setMasterFilters(searchQuery: v),
+                      decoration: InputDecoration(
+                        hintText:
+                            'Search site, code, division, zone, region, in-charge...',
+                        prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                        filled: true,
+                        fillColor: Colors.white,
+                        isDense: true,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide:
+                              const BorderSide(color: AppColors.silverLight),
+                        ),
+                        suffixIcon: _searchCtrl.text.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, size: 16),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  division.setMasterFilters(searchQuery: '');
+                                },
+                              )
+                            : null,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _SiteMasterDropdown(
+                          value: division.masterRegionFilter,
+                          items: ['All', ...dd.regions],
+                          prefix: 'Region',
+                          onChanged: (v) =>
+                              division.setMasterFilters(region: v),
+                        ),
+                        _SiteMasterDropdown(
+                          value: division.masterDivisionFilter,
+                          items: divOptions,
+                          prefix: 'Div',
+                          onChanged: (v) =>
+                              division.setMasterFilters(division: v),
+                        ),
+                        _SiteMasterDropdown(
+                          value: division.masterZoneFilter,
+                          items: ['All', ...zoneOptions],
+                          prefix: 'Zone',
+                          onChanged: (v) => division.setMasterFilters(zone: v),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'SITE MASTER (${filtered.length} OF ${allSites.length})',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.primaryDark,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
                   ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _searchCtrl,
-                onChanged: (v) => division.setMasterFilters(searchQuery: v),
-                decoration: InputDecoration(
-                  hintText:
-                      'Search site, code, division, zone, region, in-charge...',
-                  prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                  filled: true,
-                  fillColor: Colors.white,
-                  isDense: true,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: AppColors.silverLight),
-                  ),
-                  suffixIcon: _searchCtrl.text.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(Icons.clear, size: 16),
-                          onPressed: () {
-                            _searchCtrl.clear();
-                            division.setMasterFilters(searchQuery: '');
-                          },
-                        )
-                      : null,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  _SiteMasterDropdown(
-                    value: division.masterRegionFilter,
-                    items: ['All', ...dd.regions],
-                    prefix: 'Region',
-                    onChanged: (v) => division.setMasterFilters(region: v),
-                  ),
-                  _SiteMasterDropdown(
-                    value: division.masterDivisionFilter,
-                    items: divOptions,
-                    prefix: 'Div',
-                    onChanged: (v) => division.setMasterFilters(division: v),
-                  ),
-                  _SiteMasterDropdown(
-                    value: division.masterZoneFilter,
-                    items: ['All', ...zoneOptions],
-                    prefix: 'Zone',
-                    onChanged: (v) => division.setMasterFilters(zone: v),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'SITE MASTER (${filtered.length} OF ${allSites.length})',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.primaryDark,
-                  letterSpacing: 0.6,
-                ),
-              ),
-              const SizedBox(height: 8),
-              for (final s in filtered)
-                _buildSiteTile(context, division, auth, s),
-            ],
+                );
+              }
+              return _buildSiteTile(
+                context,
+                division,
+                auth,
+                filtered[index - 1],
+              );
+            },
           ),
         );
       },

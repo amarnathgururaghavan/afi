@@ -8,7 +8,7 @@ import '../utils/constants.dart';
 
 class ScheduleProvider extends ChangeNotifier {
   final ScheduleRepository _repository;
-  final SupabaseService _supabaseService;
+  final SupabaseService? _supabaseService;
   final SiteMasterService? _siteMasterService;
 
   ScheduleProvider({
@@ -16,8 +16,17 @@ class ScheduleProvider extends ChangeNotifier {
     SupabaseService? supabaseService,
     SiteMasterService? siteMasterService,
   })  : _repository = repository ?? SupabaseService(),
-        _supabaseService = supabaseService ?? SupabaseService(),
+        _supabaseService = supabaseService,
         _siteMasterService = siteMasterService;
+
+  SupabaseService? _resolveSupabaseService() {
+    if (_supabaseService != null) return _supabaseService;
+    try {
+      return SupabaseService();
+    } catch (_) {
+      return null;
+    }
+  }
 
   SiteMasterService? _resolveSiteMasterService() {
     if (_siteMasterService != null) return _siteMasterService;
@@ -50,7 +59,9 @@ class ScheduleProvider extends ChangeNotifier {
         // Fallback to schedule_sites table when site_master is unavailable (e.g. offline/tests).
       }
     }
-    return _supabaseService
+    final supa = _resolveSupabaseService();
+    if (supa == null) return null;
+    return supa
         .getScheduleSites()
         .then<List<String>?>((v) => v)
         .catchError((_) => null);
@@ -275,9 +286,10 @@ class ScheduleProvider extends ChangeNotifier {
 
       if (isAdmin) {
         final schedulesFuture = _repository.getAllSchedules();
-        final profilesFuture = _supabaseService
-            .getAllProfiles()
-            .catchError((_) => <ProfileModel>[]);
+        final supa = _resolveSupabaseService();
+        final profilesFuture = supa != null
+            ? supa.getAllProfiles().catchError((_) => <ProfileModel>[])
+            : Future<List<ProfileModel>>.value(const []);
 
         final results = await Future.wait([
           sitesFuture,
@@ -368,7 +380,11 @@ class ScheduleProvider extends ChangeNotifier {
 
   /// Adds a new schedule site in Supabase and refreshes local list.
   Future<void> addScheduleSite(String siteName) async {
-    final added = await _supabaseService.addScheduleSite(siteName);
+    final supa = _resolveSupabaseService();
+    if (supa == null) {
+      throw Exception('Supabase service is unavailable.');
+    }
+    final added = await supa.addScheduleSite(siteName);
     if (!_scheduleSites.contains(added)) {
       _scheduleSites = [..._scheduleSites, added];
       notifyListeners();
@@ -377,8 +393,12 @@ class ScheduleProvider extends ChangeNotifier {
 
   /// Deletes a schedule site from Supabase and refreshes local list.
   Future<void> deleteScheduleSite(String siteName) async {
+    final supa = _resolveSupabaseService();
+    if (supa == null) {
+      throw Exception('Supabase service is unavailable.');
+    }
     final normalized = siteName.trim().toUpperCase();
-    await _supabaseService.deleteScheduleSite(normalized);
+    await supa.deleteScheduleSite(normalized);
     _scheduleSites = _scheduleSites.where((s) => s != normalized).toList();
     if (_filterSiteName?.toUpperCase() == normalized) {
       _filterSiteName = null;

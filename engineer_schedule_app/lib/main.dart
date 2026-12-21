@@ -60,7 +60,9 @@ class EngineerScheduleApp extends StatelessWidget {
           create: (_) => themeProvider ?? ThemeProvider(),
         ),
         ChangeNotifierProvider(create: (_) => ScheduleProvider()),
-        ChangeNotifierProvider(create: (_) => ZonalProvider()),
+        ChangeNotifierProvider(
+          create: (_) => ZonalProvider(loadComplaints: false),
+        ),
         ChangeNotifierProvider(create: (_) => DivisionProvider()),
         ChangeNotifierProvider(create: (_) => ManagedSitesProvider()),
         ChangeNotifierProvider(create: (_) => MaintenanceNotesProvider()),

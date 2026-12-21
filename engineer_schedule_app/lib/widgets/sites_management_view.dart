@@ -886,12 +886,11 @@ class _SitesManagementViewState extends State<SitesManagementView> {
                     color: AppColors.primary,
                     child: filtered.isEmpty
                         ? ListView(
-                            children: [
-                              const SizedBox(height: 80),
+                            children: const [
+                              SizedBox(height: 80),
                               Center(
                                 child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 24),
+                                  padding: EdgeInsets.symmetric(horizontal: 24),
                                   child: Text(
                                     'No personal sites added yet.\nTap Add Site to set up your own sites for My Zonal.',
                                     textAlign: TextAlign.center,
