@@ -23,25 +23,26 @@ import 'package:engineer_schedule_app/utils/constants.dart';
 import 'package:engineer_schedule_app/utils/file_saver.dart';
 import 'package:engineer_schedule_app/widgets/admin_menu_view.dart';
 import 'package:engineer_schedule_app/widgets/all_schedules_view.dart';
+import 'package:engineer_schedule_app/widgets/division_complaint_dialogs.dart';
 import 'package:engineer_schedule_app/widgets/filter_bar.dart';
-import 'package:engineer_schedule_app/widgets/maintenance_site_master_view.dart';
 import 'package:engineer_schedule_app/widgets/monthly_view.dart';
 import 'package:engineer_schedule_app/widgets/my_division_view.dart';
 import 'package:engineer_schedule_app/widgets/my_zonal_view.dart';
-import 'package:engineer_schedule_app/widgets/sites_management_view.dart';
 import 'package:engineer_schedule_app/widgets/weekly_view.dart';
 
 /// The primary menus of the application:
 /// - Notes (Maintenance Notes, Keep Notes)
-/// - Schedule (Weekly, Monthly, All)
-/// - My Zonal (Maintenance Complaints, Cash Checking)
-/// - My Division (Maintenance Complaints)
-/// - Admin Menu (Users)
-/// - Settings (Theme & Default Opening Tab, My Sites)
-enum MainMenu { notes, schedule, myZonal, myDivision, admin, settings }
+/// - Schedule (Weekly View, Monthly View, All Schedules)
+/// - My Data (Cash Checking, Maintenance Tracker: Complaint Log / Site View / Overview)
+/// - Admin Menu (Users, Site Masters)
+/// - Settings (Theme, Default Tab)
+enum MainMenu { notes, schedule, myData, admin, settings }
 
 /// Sub-tabs for Menu: Schedule.
 enum ScheduleSubTab { weekly, monthly, all }
+
+/// Sub-tabs for Menu: My Data.
+enum MyDataSubTab { cashChecking, complaintLog, siteView, overview }
 
 /// Main dashboard screen structured around role/permission-controlled menus.
 class DashboardScreen extends StatefulWidget {
@@ -57,9 +58,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   MainMenu _mainMenu = MainMenu.notes;
   int _notesSubTab = 0; // 0 = Maintenance Notes, 1 = Keep Notes
   ScheduleSubTab _scheduleSubTab = ScheduleSubTab.weekly;
-  int _zonalSubTab = 0;
-  int _adminSubTab = 0;
-  int _settingsSubTab = 0; // 0 = Theme & Default Tab, 1 = Sites, 2 = Site Master (Admin only)
+  MyDataSubTab _myDataSubTab = MyDataSubTab.cashChecking;
+  int _adminSubTab = 0; // 0 = Users, 1 = Site Masters
+  int _settingsSubTab = 0; // 0 = Theme, 1 = Default Tab
   bool _isSharing = false;
   bool _hasAppliedDefaultTab = false;
   bool _hasUserNavigated = false;
@@ -89,9 +90,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  DivisionProvider? _readDivisionSafe() {
+  DivisionProvider? _readDivisionSafe({bool listen = false}) {
     try {
-      return Provider.of<DivisionProvider>(context, listen: false);
+      return Provider.of<DivisionProvider>(context, listen: listen);
     } on ProviderNotFoundException {
       return null;
     }
@@ -132,34 +133,64 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _scheduleSubTab = ScheduleSubTab.all;
         break;
       case DefaultOpeningTabOption.zonalComplaints:
-        _mainMenu = MainMenu.myDivision;
+        _mainMenu = MainMenu.myData;
+        _myDataSubTab = MyDataSubTab.complaintLog;
+        _readDivisionSafe()?.setActiveSection(
+          DivisionTrackerSection.complaintLog,
+          notify: false,
+        );
         break;
       case DefaultOpeningTabOption.zonalCash:
-        _mainMenu = MainMenu.myZonal;
-        _zonalSubTab = 1;
+        _mainMenu = MainMenu.myData;
+        _myDataSubTab = MyDataSubTab.cashChecking;
         break;
       case DefaultOpeningTabOption.divisionComplaints:
-        _mainMenu = MainMenu.myDivision;
+        _mainMenu = MainMenu.myData;
+        _myDataSubTab = MyDataSubTab.complaintLog;
+        _readDivisionSafe()?.setActiveSection(
+          DivisionTrackerSection.complaintLog,
+          notify: false,
+        );
+        break;
+      case DefaultOpeningTabOption.maintenanceSiteView:
+        _mainMenu = MainMenu.myData;
+        _myDataSubTab = MyDataSubTab.siteView;
+        _readDivisionSafe()?.setActiveSection(
+          DivisionTrackerSection.siteView,
+          notify: false,
+        );
+        break;
+      case DefaultOpeningTabOption.maintenanceOverview:
+        _mainMenu = MainMenu.myData;
+        _myDataSubTab = MyDataSubTab.overview;
+        _readDivisionSafe()?.setActiveSection(
+          DivisionTrackerSection.overview,
+          notify: false,
+        );
         break;
       case DefaultOpeningTabOption.adminUsers:
         _mainMenu = MainMenu.admin;
         _adminSubTab = 0;
         break;
+      case DefaultOpeningTabOption.adminSiteMasters:
       case DefaultOpeningTabOption.settingsSites:
-        _mainMenu = MainMenu.settings;
-        _settingsSubTab = 1;
+        _mainMenu = MainMenu.admin;
+        _adminSubTab = 1;
         break;
     }
   }
 
-  ({MainMenu menu, int notesSub, int zonalSub, int adminSub, int settingsSub})
-      _resolvePermittedSelection(AuthProvider auth) {
-    final canSites = UserPermissions.canAccessSettingsSites(auth.canView);
+  ({
+    MainMenu menu,
+    int notesSub,
+    MyDataSubTab myDataSub,
+    int adminSub,
+    int settingsSub,
+  }) _resolvePermittedSelection(AuthProvider auth) {
     bool isCurrentValid() {
       switch (_mainMenu) {
         case MainMenu.settings:
-          if (_settingsSubTab == 2) return auth.isAdmin;
-          return _settingsSubTab == 0 || canSites;
+          return _settingsSubTab == 0 || _settingsSubTab == 1;
         case MainMenu.notes:
           if (_notesSubTab == 0) {
             return auth.canView(AppTab.maintenanceNotes);
@@ -167,11 +198,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
           return auth.canView(AppTab.keepNotes);
         case MainMenu.schedule:
           return auth.canView(AppTab.schedule);
-        case MainMenu.myZonal:
-          return auth.canView(AppTab.zonalCash);
-        case MainMenu.myDivision:
+        case MainMenu.myData:
+          if (_myDataSubTab == MyDataSubTab.cashChecking) {
+            return auth.canView(AppTab.zonalCash);
+          }
           return auth.canView(AppTab.divisionComplaints);
         case MainMenu.admin:
+          if (_adminSubTab == 1) {
+            return auth.canView(AppTab.adminSites);
+          }
           return auth.canView(AppTab.adminUsers);
       }
     }
@@ -180,7 +215,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return (
         menu: _mainMenu,
         notesSub: _notesSubTab,
-        zonalSub: _zonalSubTab,
+        myDataSub: _myDataSubTab,
         adminSub: _adminSubTab,
         settingsSub: _settingsSubTab,
       );
@@ -191,7 +226,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return (
         menu: MainMenu.settings,
         notesSub: _notesSubTab,
-        zonalSub: _zonalSubTab,
+        myDataSub: _myDataSubTab,
         adminSub: _adminSubTab,
         settingsSub: 0,
       );
@@ -200,7 +235,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return (
           menu: MainMenu.notes,
           notesSub: 0,
-          zonalSub: _zonalSubTab,
+          myDataSub: _myDataSubTab,
           adminSub: _adminSubTab,
           settingsSub: _settingsSubTab,
         );
@@ -209,17 +244,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return (
           menu: MainMenu.notes,
           notesSub: 1,
-          zonalSub: _zonalSubTab,
+          myDataSub: _myDataSubTab,
           adminSub: _adminSubTab,
           settingsSub: _settingsSubTab,
         );
       }
-    } else if (_mainMenu == MainMenu.myZonal) {
+    } else if (_mainMenu == MainMenu.myData) {
       if (auth.canView(AppTab.zonalCash)) {
         return (
-          menu: MainMenu.myZonal,
+          menu: MainMenu.myData,
           notesSub: _notesSubTab,
-          zonalSub: 1,
+          myDataSub: MyDataSubTab.cashChecking,
+          adminSub: _adminSubTab,
+          settingsSub: _settingsSubTab,
+        );
+      }
+      if (auth.canView(AppTab.divisionComplaints)) {
+        return (
+          menu: MainMenu.myData,
+          notesSub: _notesSubTab,
+          myDataSub: MyDataSubTab.complaintLog,
           adminSub: _adminSubTab,
           settingsSub: _settingsSubTab,
         );
@@ -229,8 +273,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return (
           menu: MainMenu.admin,
           notesSub: _notesSubTab,
-          zonalSub: _zonalSubTab,
+          myDataSub: _myDataSubTab,
           adminSub: 0,
+          settingsSub: _settingsSubTab,
+        );
+      }
+      if (auth.canView(AppTab.adminSites)) {
+        return (
+          menu: MainMenu.admin,
+          notesSub: _notesSubTab,
+          myDataSub: _myDataSubTab,
+          adminSub: 1,
           settingsSub: _settingsSubTab,
         );
       }
@@ -241,7 +294,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return (
         menu: MainMenu.notes,
         notesSub: 0,
-        zonalSub: 0,
+        myDataSub: MyDataSubTab.cashChecking,
         adminSub: 0,
         settingsSub: _settingsSubTab,
       );
@@ -250,7 +303,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return (
         menu: MainMenu.notes,
         notesSub: 1,
-        zonalSub: 0,
+        myDataSub: MyDataSubTab.cashChecking,
         adminSub: 0,
         settingsSub: _settingsSubTab,
       );
@@ -259,25 +312,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return (
         menu: MainMenu.schedule,
         notesSub: 0,
-        zonalSub: 0,
+        myDataSub: MyDataSubTab.cashChecking,
         adminSub: 0,
         settingsSub: _settingsSubTab,
       );
     }
     if (auth.canView(AppTab.zonalCash)) {
       return (
-        menu: MainMenu.myZonal,
+        menu: MainMenu.myData,
         notesSub: 0,
-        zonalSub: 1,
+        myDataSub: MyDataSubTab.cashChecking,
         adminSub: 0,
         settingsSub: _settingsSubTab,
       );
     }
     if (auth.canView(AppTab.divisionComplaints)) {
       return (
-        menu: MainMenu.myDivision,
+        menu: MainMenu.myData,
         notesSub: 0,
-        zonalSub: 0,
+        myDataSub: MyDataSubTab.complaintLog,
         adminSub: 0,
         settingsSub: _settingsSubTab,
       );
@@ -286,8 +339,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return (
         menu: MainMenu.admin,
         notesSub: 0,
-        zonalSub: 0,
+        myDataSub: MyDataSubTab.cashChecking,
         adminSub: 0,
+        settingsSub: _settingsSubTab,
+      );
+    }
+    if (auth.canView(AppTab.adminSites)) {
+      return (
+        menu: MainMenu.admin,
+        notesSub: 0,
+        myDataSub: MyDataSubTab.cashChecking,
+        adminSub: 1,
         settingsSub: _settingsSubTab,
       );
     }
@@ -295,9 +357,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return (
       menu: _mainMenu,
       notesSub: _notesSubTab,
-      zonalSub: _zonalSubTab,
+      myDataSub: _myDataSubTab,
       adminSub: _adminSubTab,
-      settingsSub: _settingsSubTab == 1 && !canSites ? 0 : _settingsSubTab,
+      settingsSub: _settingsSubTab == 1 ? 1 : 0,
     );
   }
 
@@ -494,7 +556,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final resolved = _resolvePermittedSelection(auth);
     _mainMenu = resolved.menu;
     _notesSubTab = resolved.notesSub;
-    _zonalSubTab = resolved.zonalSub;
+    _myDataSubTab = resolved.myDataSub;
     _adminSubTab = resolved.adminSub;
     _settingsSubTab = resolved.settingsSub;
 
@@ -568,15 +630,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     overflow: TextOverflow.ellipsis,
                   ),
                   if (displayName.isNotEmpty)
-                    Text(
-                      _getViewTitle(auth.isAdmin),
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w400,
-                        color: Colors.white70,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    Builder(
+                      builder: (ctx) {
+                        final divProv = _mainMenu == MainMenu.myData &&
+                                _myDataSubTab != MyDataSubTab.cashChecking
+                            ? _readDivisionSafe(listen: true)
+                            : null;
+                        return Text(
+                          _getViewTitle(auth.isAdmin, divProv?.activeSection),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w400,
+                            color: Colors.white70,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        );
+                      },
                     ),
                 ],
               ),
@@ -584,6 +654,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ],
         ),
         actions: [
+          if (auth.isAdmin &&
+              _mainMenu == MainMenu.admin &&
+              _adminSubTab == 1)
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              padding: const EdgeInsets.all(6),
+              icon: const Icon(Icons.link_rounded, size: 22),
+              tooltip: 'Google Sheet Connection',
+              onPressed: () {
+                final division = _readDivisionSafe();
+                if (division != null) {
+                  showConnectGSheetDialog(context, division);
+                }
+              },
+            ),
           IconButton(
             visualDensity: VisualDensity.compact,
             constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
@@ -603,42 +689,32 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   final sched = context.read<ScheduleProvider>();
                   if (!sched.isLoading) _loadSchedules();
                   break;
-                case MainMenu.myZonal:
-                  context.read<ZonalProvider>().initialize(
-                        forceRefresh: true,
-                        userId: context.read<AuthProvider>().currentUserId,
-                      );
-                  break;
-                case MainMenu.myDivision:
-                  context.read<DivisionProvider>().initialize(
-                        forceRefresh: true,
-                      );
+                case MainMenu.myData:
+                  if (_myDataSubTab == MyDataSubTab.cashChecking) {
+                    context.read<ZonalProvider>().initialize(
+                          forceRefresh: true,
+                          userId: context.read<AuthProvider>().currentUserId,
+                        );
+                  } else {
+                    context.read<DivisionProvider>().initialize(
+                          forceRefresh: true,
+                        );
+                  }
                   break;
                 case MainMenu.admin:
-                  final sched = context.read<ScheduleProvider>();
-                  if (!sched.isLoading) _loadSchedules();
+                  if (_adminSubTab == 1) {
+                    _readDivisionSafe()?.initialize(forceRefresh: true);
+                  } else {
+                    final sched = context.read<ScheduleProvider>();
+                    if (!sched.isLoading) _loadSchedules();
+                  }
                   break;
                 case MainMenu.settings:
                   final authProv = context.read<AuthProvider>();
-                  if (_settingsSubTab == 1) {
-                    _readManagedSitesSafe()
-                        ?.loadSites(userId: authProv.currentUserId)
-                        .catchError((_) {});
-                    _readZonalSafe()
-                        ?.loadSites(userId: authProv.currentUserId)
-                        .catchError((_) {});
-                    context
-                        .read<ScheduleProvider>()
-                        .loadScheduleSites()
-                        .catchError((_) {});
-                  } else if (_settingsSubTab == 2) {
-                    _readDivisionSafe()?.initialize(forceRefresh: true);
-                  } else {
-                    authProv.loadProfile().then((_) {
-                      if (!mounted) return;
-                      _readThemeSafe()?.syncFromProfile(authProv.profile);
-                    });
-                  }
+                  authProv.loadProfile().then((_) {
+                    if (!mounted) return;
+                    _readThemeSafe()?.syncFromProfile(authProv.profile);
+                  });
                   break;
               }
             },
@@ -707,22 +783,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return _notesSubTab == 0
             ? 'Refresh Maintenance Notes'
             : 'Refresh Keep Notes';
-      case MainMenu.myZonal:
-        return 'Refresh My Zonal';
-      case MainMenu.myDivision:
-        return 'Refresh My Division';
+      case MainMenu.myData:
+        return _myDataSubTab == MyDataSubTab.cashChecking
+            ? 'Refresh Cash Checking'
+            : 'Refresh Maintenance Tracker';
       case MainMenu.admin:
-        return 'Refresh Admin Data';
+        return _adminSubTab == 1
+            ? 'Refresh Site Masters'
+            : 'Refresh Users';
       case MainMenu.schedule:
         return 'Refresh Schedules';
       case MainMenu.settings:
-        if (_settingsSubTab == 1) return 'Refresh My Sites';
-        if (_settingsSubTab == 2) return 'Refresh Site Master';
-        return 'Refresh Preferences';
+        return _settingsSubTab == 1
+            ? 'Refresh Default Tab'
+            : 'Refresh Theme Preferences';
     }
   }
 
-  String _getViewTitle(bool isAdmin) {
+  String _getViewTitle(bool isAdmin, [DivisionTrackerSection? activeSection]) {
     switch (_mainMenu) {
       case MainMenu.notes:
         return _notesSubTab == 0
@@ -739,16 +817,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ? 'Schedule • All Schedules'
                 : 'Schedule • My Schedules';
         }
-      case MainMenu.myZonal:
-        return 'My Zonal • Cash Checking';
-      case MainMenu.myDivision:
-        return 'My Division • Maintenance Tracker';
+      case MainMenu.myData:
+        if (_myDataSubTab == MyDataSubTab.cashChecking) {
+          return 'My Data • Cash Checking';
+        }
+        final section = activeSection ??
+            (_myDataSubTab == MyDataSubTab.siteView
+                ? DivisionTrackerSection.siteView
+                : _myDataSubTab == MyDataSubTab.overview
+                    ? DivisionTrackerSection.overview
+                    : DivisionTrackerSection.complaintLog);
+        return 'My Data • Maintenance Tracker • ${section.label}';
       case MainMenu.admin:
-        return 'Admin Menu • Users';
+        return _adminSubTab == 1
+            ? 'Admin Menu • Site Masters'
+            : 'Admin Menu • Users';
       case MainMenu.settings:
-        if (_settingsSubTab == 1) return 'Settings • Sites';
-        if (_settingsSubTab == 2) return 'Settings • Site Master';
-        return 'Settings • Theme & Startup';
+        return _settingsSubTab == 1
+            ? 'Settings • Default Tab'
+            : 'Settings • Theme';
     }
   }
 
@@ -811,55 +898,66 @@ class _DashboardScreenState extends State<DashboardScreen> {
           },
         );
 
-      case MainMenu.myZonal:
-        if (auth.canView(AppTab.zonalCash)) {
-          return const MyZonalView(
-            key: ValueKey('zonal_view_cash'),
-            initialTabIndex: 1,
+      case MainMenu.myData:
+        if (_myDataSubTab == MyDataSubTab.cashChecking) {
+          if (auth.canView(AppTab.zonalCash)) {
+            return const MyZonalView(
+              key: ValueKey('zonal_view_cash'),
+              initialTabIndex: 1,
+            );
+          }
+          return _buildRestrictedView(
+            Icons.store_mall_directory_outlined,
+            'Access Restricted',
+            'You do not have view permission for Cash Checking.',
           );
         }
-        return _buildRestrictedView(
-          Icons.store_mall_directory_outlined,
-          'Access Restricted',
-          'You do not have view permission for Cash Checking.',
-        );
-
-      case MainMenu.myDivision:
         if (auth.canView(AppTab.divisionComplaints)) {
           return const MyDivisionView();
         }
         return _buildRestrictedView(
           Icons.domain_disabled_outlined,
           'Access Restricted',
-          'You do not have view permission for My Division.',
+          'You do not have view permission for Maintenance Tracker.',
         );
 
       case MainMenu.admin:
+        if (_adminSubTab == 1) {
+          if (auth.canView(AppTab.adminSites)) {
+            return AdminMenuView(
+              initialTabIndex: 1,
+              onOpenSiteView: (_) {
+                _readDivisionSafe()
+                    ?.setActiveSection(DivisionTrackerSection.siteView);
+                setState(() {
+                  _hasUserNavigated = true;
+                  _mainMenu = MainMenu.myData;
+                  _myDataSubTab = MyDataSubTab.siteView;
+                });
+              },
+            );
+          }
+          return _buildRestrictedView(
+            Icons.table_chart_outlined,
+            'Access Restricted',
+            'You do not have view permission for Site Masters.',
+          );
+        }
         if (auth.canView(AppTab.adminUsers)) {
           return const AdminMenuView(initialTabIndex: 0);
         }
         return _buildRestrictedView(
           Icons.admin_panel_settings_outlined,
           'Access Restricted',
-          'You do not have view permission for Admin Menu.',
+          'You do not have view permission for Users.',
         );
 
       case MainMenu.settings:
-        if (_settingsSubTab == 1 &&
-            UserPermissions.canAccessSettingsSites(auth.canView)) {
-          return const SitesManagementView();
-        }
-        if (_settingsSubTab == 2 && auth.isAdmin) {
-          return MaintenanceSiteMasterView(
-            onOpenSiteView: (_) {
-              setState(() {
-                _hasUserNavigated = true;
-                _mainMenu = MainMenu.myDivision;
-              });
-            },
-          );
-        }
-        return const SettingsScreen();
+        return SettingsScreen(
+          section: _settingsSubTab == 1
+              ? SettingsTabSection.defaultTab
+              : SettingsTabSection.theme,
+        );
     }
   }
 
@@ -920,13 +1018,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final showSchedule = auth.canView(AppTab.schedule);
 
     final showZonalCash = auth.canView(AppTab.zonalCash);
-    final showZonalGroup = showZonalCash;
-
-    final showDivisionGroup = auth.canView(AppTab.divisionComplaints);
+    final showMaintTracker = auth.canView(AppTab.divisionComplaints);
+    final showMyDataGroup = showZonalCash || showMaintTracker;
 
     final showAdminUsers = auth.canView(AppTab.adminUsers);
-    final showAdminGroup = showAdminUsers;
-    final showSettingsSites = UserPermissions.canAccessSettingsSites(auth.canView);
+    final showAdminSites = auth.canView(AppTab.adminSites);
+    final showAdminGroup = showAdminUsers || showAdminSites;
+    final activeTrackerSection =
+        _readDivisionSafe()?.activeSection ?? DivisionTrackerSection.complaintLog;
 
     return Drawer(
       backgroundColor: Colors.white,
@@ -1044,6 +1143,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   ),
                   _buildDrawerExpansionTile(
+                    key: const ValueKey<String>('drawer_notes'),
                     icon: Icons.sticky_note_2_rounded,
                     title: 'Notes',
                     subtitle: 'Maintenance Notes & Keep Notes',
@@ -1103,6 +1203,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   ),
                   _buildDrawerExpansionTile(
+                    key: const ValueKey<String>('drawer_schedule'),
                     icon: Icons.calendar_today_rounded,
                     title: 'Schedule',
                     subtitle: auth.isAdmin
@@ -1156,8 +1257,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                 ],
 
-                // ── 3. MY ZONAL (COLLAPSED VIEW) ─────────────────────────────
-                if (showZonalGroup) ...[
+                // ── 3. MY DATA (CASH CHECKING & MAINTENANCE TRACKER) ─────────
+                if (showMyDataGroup) ...[
                   const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                     child: Divider(color: AppColors.silverLight),
@@ -1165,7 +1266,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   const Padding(
                     padding: EdgeInsets.only(left: 14, bottom: 4),
                     child: Text(
-                      'MY ZONAL',
+                      'MY DATA',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w800,
@@ -1175,70 +1276,103 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   ),
                   _buildDrawerExpansionTile(
-                    icon: Icons.store_mall_directory_rounded,
-                    title: 'My Zonal',
-                    subtitle: 'Cash Checking',
-                    isAnyChildSelected: _mainMenu == MainMenu.myZonal,
+                    key: const ValueKey<String>('drawer_my_data'),
+                    icon: Icons.folder_shared_rounded,
+                    title: 'My Data',
+                    subtitle: 'Cash Checking & Maintenance Tracker',
+                    isAnyChildSelected: _mainMenu == MainMenu.myData,
                     children: [
                       if (showZonalCash)
                         _buildDrawerSubItem(
                           icon: Icons.point_of_sale_rounded,
                           title: 'Cash Checking',
-                          isSelected: _mainMenu == MainMenu.myZonal,
+                          isSelected: _mainMenu == MainMenu.myData &&
+                              _myDataSubTab == MyDataSubTab.cashChecking,
                           onTap: () {
                             Navigator.of(context).pop();
                             setState(() {
                               _hasUserNavigated = true;
-                              _mainMenu = MainMenu.myZonal;
-                              _zonalSubTab = 1;
+                              _mainMenu = MainMenu.myData;
+                              _myDataSubTab = MyDataSubTab.cashChecking;
                             });
                           },
+                        ),
+                      if (showMaintTracker)
+                        _buildDrawerExpansionTile(
+                          key: const ValueKey<String>(
+                            'drawer_maint_tracker',
+                          ),
+                          icon: Icons.build_circle_outlined,
+                          title: 'Maintenance Tracker',
+                          subtitle: 'Complaint Log, Site View & Overview',
+                          isNested: true,
+                          isAnyChildSelected: _mainMenu == MainMenu.myData &&
+                              _myDataSubTab != MyDataSubTab.cashChecking,
+                          children: [
+                            _buildDrawerSubItem(
+                              icon: Icons.list_alt_rounded,
+                              title: 'Complaint Log',
+                              isSelected: _mainMenu == MainMenu.myData &&
+                                  _myDataSubTab != MyDataSubTab.cashChecking &&
+                                  activeTrackerSection ==
+                                      DivisionTrackerSection.complaintLog,
+                              onTap: () {
+                                Navigator.of(context).pop();
+                                _readDivisionSafe()?.setActiveSection(
+                                  DivisionTrackerSection.complaintLog,
+                                );
+                                setState(() {
+                                  _hasUserNavigated = true;
+                                  _mainMenu = MainMenu.myData;
+                                  _myDataSubTab = MyDataSubTab.complaintLog;
+                                });
+                              },
+                            ),
+                            _buildDrawerSubItem(
+                              icon: Icons.manage_search_rounded,
+                              title: 'Site View',
+                              isSelected: _mainMenu == MainMenu.myData &&
+                                  _myDataSubTab != MyDataSubTab.cashChecking &&
+                                  activeTrackerSection ==
+                                      DivisionTrackerSection.siteView,
+                              onTap: () {
+                                Navigator.of(context).pop();
+                                _readDivisionSafe()?.setActiveSection(
+                                  DivisionTrackerSection.siteView,
+                                );
+                                setState(() {
+                                  _hasUserNavigated = true;
+                                  _mainMenu = MainMenu.myData;
+                                  _myDataSubTab = MyDataSubTab.siteView;
+                                });
+                              },
+                            ),
+                            _buildDrawerSubItem(
+                              icon: Icons.dashboard_outlined,
+                              title: 'Overview',
+                              isSelected: _mainMenu == MainMenu.myData &&
+                                  _myDataSubTab != MyDataSubTab.cashChecking &&
+                                  activeTrackerSection ==
+                                      DivisionTrackerSection.overview,
+                              onTap: () {
+                                Navigator.of(context).pop();
+                                _readDivisionSafe()?.setActiveSection(
+                                  DivisionTrackerSection.overview,
+                                );
+                                setState(() {
+                                  _hasUserNavigated = true;
+                                  _mainMenu = MainMenu.myData;
+                                  _myDataSubTab = MyDataSubTab.overview;
+                                });
+                              },
+                            ),
+                          ],
                         ),
                     ],
                   ),
                 ],
 
-                // ── 4. MY DIVISION (COLLAPSED VIEW) ──────────────────────────
-                if (showDivisionGroup) ...[
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                    child: Divider(color: AppColors.silverLight),
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.only(left: 14, bottom: 4),
-                    child: Text(
-                      'MY DIVISION',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.silverDark,
-                        letterSpacing: 1.0,
-                      ),
-                    ),
-                  ),
-                  _buildDrawerExpansionTile(
-                    icon: Icons.domain_rounded,
-                    title: 'My Division',
-                    subtitle: 'Maintenance Tracker',
-                    isAnyChildSelected: _mainMenu == MainMenu.myDivision,
-                    children: [
-                      _buildDrawerSubItem(
-                        icon: Icons.build_circle_outlined,
-                        title: 'Maintenance Tracker',
-                        isSelected: _mainMenu == MainMenu.myDivision,
-                        onTap: () {
-                          Navigator.of(context).pop();
-                          setState(() {
-                            _hasUserNavigated = true;
-                            _mainMenu = MainMenu.myDivision;
-                          });
-                        },
-                      ),
-                    ],
-                  ),
-                ],
-
-                // ── 5. ADMIN MENU (COLLAPSED VIEW) ───────────────────────────
+                // ── 4. ADMIN MENU (USERS & SITE MASTERS) ─────────────────────
                 if (showAdminGroup) ...[
                   const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
@@ -1257,29 +1391,47 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   ),
                   _buildDrawerExpansionTile(
+                    key: const ValueKey<String>('drawer_admin'),
                     icon: Icons.admin_panel_settings_rounded,
                     title: 'Admin Menu',
-                    subtitle: 'Users & Tab Permissions',
+                    subtitle: 'Users & Site Masters',
                     isAnyChildSelected: _mainMenu == MainMenu.admin,
                     children: [
-                      _buildDrawerSubItem(
-                        icon: Icons.manage_accounts_rounded,
-                        title: 'Users',
-                        isSelected: _mainMenu == MainMenu.admin,
-                        onTap: () {
-                          Navigator.of(context).pop();
-                          setState(() {
-                            _hasUserNavigated = true;
-                            _mainMenu = MainMenu.admin;
-                            _adminSubTab = 0;
-                          });
-                        },
-                      ),
+                      if (showAdminUsers)
+                        _buildDrawerSubItem(
+                          icon: Icons.manage_accounts_rounded,
+                          title: 'Users',
+                          isSelected: _mainMenu == MainMenu.admin &&
+                              _adminSubTab == 0,
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            setState(() {
+                              _hasUserNavigated = true;
+                              _mainMenu = MainMenu.admin;
+                              _adminSubTab = 0;
+                            });
+                          },
+                        ),
+                      if (showAdminSites)
+                        _buildDrawerSubItem(
+                          icon: Icons.table_chart_outlined,
+                          title: 'Site Masters',
+                          isSelected: _mainMenu == MainMenu.admin &&
+                              _adminSubTab == 1,
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            setState(() {
+                              _hasUserNavigated = true;
+                              _mainMenu = MainMenu.admin;
+                              _adminSubTab = 1;
+                            });
+                          },
+                        ),
                     ],
                   ),
                 ],
 
-                // ── 6. SETTINGS (COLLAPSED VIEW: THEME, DEFAULT TAB & OWN SITES) ─
+                // ── 5. SETTINGS (2 TABS: THEME & DEFAULT TAB) ────────────────
                 const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                   child: Divider(color: AppColors.silverLight),
@@ -1297,16 +1449,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                 ),
                 _buildDrawerExpansionTile(
+                  key: const ValueKey<String>('drawer_settings'),
                   icon: Icons.tune_rounded,
                   title: 'Settings',
-                  subtitle: showSettingsSites
-                      ? 'Theme, Default Tab & Sites'
-                      : 'Theme & Default Opening Tab',
+                  subtitle: 'Theme & Default Tab',
                   isAnyChildSelected: _mainMenu == MainMenu.settings,
                   children: [
                     _buildDrawerSubItem(
                       icon: Icons.palette_outlined,
-                      title: 'Theme & Default Tab',
+                      title: 'Theme',
                       isSelected: _mainMenu == MainMenu.settings &&
                           _settingsSubTab == 0,
                       onTap: () {
@@ -1318,36 +1469,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         });
                       },
                     ),
-                    if (showSettingsSites)
-                      _buildDrawerSubItem(
-                        icon: Icons.location_city_rounded,
-                        title: 'Sites',
-                        isSelected: _mainMenu == MainMenu.settings &&
-                            _settingsSubTab == 1,
-                        onTap: () {
-                          Navigator.of(context).pop();
-                          setState(() {
-                            _hasUserNavigated = true;
-                            _mainMenu = MainMenu.settings;
-                            _settingsSubTab = 1;
-                          });
-                        },
-                      ),
-                    if (auth.isAdmin)
-                      _buildDrawerSubItem(
-                        icon: Icons.table_chart_outlined,
-                        title: 'Site Master',
-                        isSelected: _mainMenu == MainMenu.settings &&
-                            _settingsSubTab == 2,
-                        onTap: () {
-                          Navigator.of(context).pop();
-                          setState(() {
-                            _hasUserNavigated = true;
-                            _mainMenu = MainMenu.settings;
-                            _settingsSubTab = 2;
-                          });
-                        },
-                      ),
+                    _buildDrawerSubItem(
+                      icon: Icons.home_rounded,
+                      title: 'Default Tab',
+                      isSelected: _mainMenu == MainMenu.settings &&
+                          _settingsSubTab == 1,
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        setState(() {
+                          _hasUserNavigated = true;
+                          _mainMenu = MainMenu.settings;
+                          _settingsSubTab = 1;
+                        });
+                      },
+                    ),
                   ],
                 ),
               ],
@@ -1379,57 +1514,65 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildDrawerExpansionTile({
+    Key? key,
     required IconData icon,
     required String title,
     required String subtitle,
     required bool isAnyChildSelected,
+    bool isNested = false,
     required List<Widget> children,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Material(
         color: isAnyChildSelected
-            ? AppColors.forestMint.withValues(alpha: 0.35)
+            ? AppColors.forestMint.withValues(alpha: isNested ? 0.25 : 0.35)
             : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(isNested ? 8 : 10),
         clipBehavior: Clip.antiAlias,
         child: Theme(
-        data: Theme.of(context).copyWith(
-          dividerColor: Colors.transparent,
-          splashColor: Colors.transparent,
-        ),
-        child: ExpansionTile(
-          initiallyExpanded: false,
-          tilePadding:
-              const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-          childrenPadding:
-              const EdgeInsets.only(left: 12, right: 8, bottom: 6),
-          leading: Icon(
-            icon,
-            color:
-                isAnyChildSelected ? AppColors.primary : AppColors.silverDark,
-            size: 22,
+          data: Theme.of(context).copyWith(
+            dividerColor: Colors.transparent,
+            splashColor: Colors.transparent,
           ),
-          title: Text(
-            title,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight:
-                  isAnyChildSelected ? FontWeight.w700 : FontWeight.w600,
-              color: isAnyChildSelected
-                  ? AppColors.primary
-                  : AppColors.textPrimary,
+          child: ExpansionTile(
+            key: key,
+            initiallyExpanded: false,
+            tilePadding: EdgeInsets.symmetric(
+              horizontal: isNested ? 10 : 14,
+              vertical: isNested ? 0 : 2,
             ),
-          ),
-          subtitle: Text(
-            subtitle,
-            style: TextStyle(
-              fontSize: 11,
-              color: isAnyChildSelected
-                  ? AppColors.primary
-                  : AppColors.textSecondary,
+            childrenPadding: EdgeInsets.only(
+              left: isNested ? 10 : 12,
+              right: isNested ? 4 : 8,
+              bottom: 6,
             ),
-          ),
+            leading: Icon(
+              icon,
+              color:
+                  isAnyChildSelected ? AppColors.primary : AppColors.silverDark,
+              size: isNested ? 19 : 22,
+            ),
+            title: Text(
+              title,
+              style: TextStyle(
+                fontSize: isNested ? 13 : 14,
+                fontWeight:
+                    isAnyChildSelected ? FontWeight.w700 : FontWeight.w600,
+                color: isAnyChildSelected
+                    ? AppColors.primary
+                    : AppColors.textPrimary,
+              ),
+            ),
+            subtitle: Text(
+              subtitle,
+              style: TextStyle(
+                fontSize: isNested ? 10.5 : 11,
+                color: isAnyChildSelected
+                    ? AppColors.primary
+                    : AppColors.textSecondary,
+              ),
+            ),
           iconColor: AppColors.primary,
           collapsedIconColor: AppColors.silverDark,
           shape: const Border(),

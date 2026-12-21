@@ -418,19 +418,23 @@ void main() {
 
       expect(find.text('Zonal & Contacts'), findsNothing);
       expect(find.text('Site Master'), findsNothing);
-      expect(find.text('Overview'), findsOneWidget);
+      expect(find.text('Thenpandian Group - Maintenance Complaint Tracker'),
+          findsNothing);
+      // Opens directly on Complaint Log with no top tab bar
+      expect(find.byType(ChoiceChip), findsNothing);
       expect(find.text('Log Complaint'), findsNothing);
-      expect(find.text('New Complaint'), findsNothing);
-      expect(find.text('Karnataka'), findsWidgets);
-      expect(find.text('Tamil Nadu'), findsNothing);
-
-      await tester.tap(find.text('Complaint Log'));
-      await tester.pumpAndSettle();
       expect(find.text('TPM-0002'), findsOneWidget);
       expect(find.text('TPM-0001'), findsNothing);
       expect(find.text('View Only (Zonal)'), findsOneWidget);
       expect(find.text('Update / Close'), findsNothing);
       expect(find.byTooltip('Delete Complaint'), findsNothing);
+
+      // Switching section programmatically (as Drawer menu does) shows scoped Overview
+      division.setActiveSection(DivisionTrackerSection.overview);
+      await tester.pumpAndSettle();
+      expect(find.text('New Complaint'), findsNothing);
+      expect(find.text('Karnataka'), findsWidgets);
+      expect(find.text('Tamil Nadu'), findsNothing);
     });
 
     testWidgets('UserManagementView lets admin toggle Division 1..8 and assign sites per user',

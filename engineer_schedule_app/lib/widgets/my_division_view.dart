@@ -8,11 +8,9 @@ import '../providers/division_provider.dart';
 import '../utils/constants.dart';
 import 'division_complaint_dialogs.dart';
 
-/// "My Division" view — powered live by Google Sheet
-/// "Thenpandian Group - Maintenance Complaint Tracker" (`D:\Maintenance`).
-/// Combines Region, Divisions (TN/KA/TG + KA Rotation), and Division Contacts
-/// inside `Overview`, alongside `Site View` and `Complaint Log`.
-/// Admin-only `Site Master` lives under `Settings > Site Master`.
+/// "My Data > Maintenance Tracker" view — powered by the Maintenance Complaint Tracker backend.
+/// Sub-tabs (`Complaint Log`, `Site View`, `Overview`) are controlled directly from the Drawer menu.
+/// Site Masters lives under `Admin Menu > Site Masters`.
 class MyDivisionView extends StatefulWidget {
   const MyDivisionView({super.key});
 
@@ -148,29 +146,16 @@ class _MyDivisionViewState extends State<MyDivisionView> {
           return const Center(child: CircularProgressIndicator());
         }
 
-        return Column(
-          children: [
-            _buildTrackerHeaderBar(
-              context,
-              division: division,
-              snap: snap,
-              canEdit: canEdit,
-              isAdmin: isAdmin,
-            ),
-            Expanded(
-              child: RefreshIndicator(
-                onRefresh: () => division.initialize(forceRefresh: true),
-                color: AppColors.primary,
-                child: _buildActiveSectionBody(
-                  context,
-                  division: division,
-                  snap: snap,
-                  canEdit: canEdit,
-                  canDelete: canDelete,
-                ),
-              ),
-            ),
-          ],
+        return RefreshIndicator(
+          onRefresh: () => division.initialize(forceRefresh: true),
+          color: AppColors.primary,
+          child: _buildActiveSectionBody(
+            context,
+            division: division,
+            snap: snap,
+            canEdit: canEdit,
+            canDelete: canDelete,
+          ),
         );
       },
     );
@@ -363,129 +348,6 @@ class _MyDivisionViewState extends State<MyDivisionView> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildTrackerHeaderBar(
-    BuildContext context, {
-    required DivisionProvider division,
-    required TrackerSnapshot snap,
-    required bool canEdit,
-    required bool isAdmin,
-  }) {
-    final counts = snap.overallCounts;
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(
-          bottom: BorderSide(color: AppColors.silverLight, width: 1),
-        ),
-      ),
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.domain_rounded, color: AppColors.primary, size: 20),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      snap.spreadsheetTitle.isEmpty
-                          ? 'Maintenance Complaint Tracker'
-                          : snap.spreadsheetTitle,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.primaryDark,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      'Live GSheet • ${counts.siteCount} Sites • ${counts.total} Complaints (${counts.open} Open)',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.textSecondary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              if (division.isLoading || division.isSaving)
-                const Padding(
-                  padding: EdgeInsets.only(right: 8),
-                  child: SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                ),
-              if (isAdmin)
-                IconButton(
-                  icon: const Icon(Icons.link_rounded, size: 20),
-                  tooltip: 'Google Sheet Connection',
-                  visualDensity: VisualDensity.compact,
-                  color: AppColors.silverDark,
-                  onPressed: () => showConnectGSheetDialog(context, division),
-                ),
-              if (canEdit && division.canCreateComplaints)
-                FilledButton.icon(
-                  onPressed: () => showLogComplaintDialog(context, division),
-                  icon: const Icon(Icons.add_rounded, size: 16),
-                  label: const Text('Log Complaint'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: DivisionTrackerSection.values.map((section) {
-                final selected = division.activeSection == section;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(section.label),
-                    selected: selected,
-                    onSelected: (_) => division.setActiveSection(section),
-                    selectedColor: AppColors.primary,
-                    backgroundColor: AppColors.surfaceSilver,
-                    labelStyle: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: selected ? Colors.white : AppColors.textPrimary,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(20),
-                      side: BorderSide(
-                        color: selected
-                            ? AppColors.primary
-                            : AppColors.silverLight,
-                      ),
-                    ),
-                    showCheckmark: false,
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -1268,7 +1130,7 @@ class _MyDivisionViewState extends State<MyDivisionView> {
                 Row(
                   children: [
                     Expanded(child: _CountsPillRow(counts: counts)),
-                    if (canEdit)
+                    if (canEdit && division.canCreateComplaints)
                       FilledButton.icon(
                         onPressed: () => showLogComplaintDialog(
                           context,
@@ -1384,6 +1246,23 @@ class _MyDivisionViewState extends State<MyDivisionView> {
                     onSelected: (val) => division.setLogFilters(activeOnly: val),
                     visualDensity: VisualDensity.compact,
                   ),
+                  if (canEdit && division.canCreateComplaints) ...[
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      onPressed: () => showLogComplaintDialog(context, division),
+                      icon: const Icon(Icons.add_rounded, size: 16),
+                      label: const Text('Log Complaint'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
               const SizedBox(height: 8),

@@ -676,7 +676,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Navigate to My Division -> Maintenance Tracker
+        // Navigate to My Data -> Maintenance Tracker -> Overview
         await tester.tap(find.byTooltip('Open Menu'));
         await tester.pumpAndSettle();
         final drawerScroll = find.descendant(
@@ -684,26 +684,37 @@ void main() {
           matching: find.byType(Scrollable),
         ).first;
         await tester.scrollUntilVisible(
-          find.text('My Division'),
+          find.text('My Data'),
           200,
           scrollable: drawerScroll,
         );
-        await tester.ensureVisible(find.text('My Division'));
+        await tester.ensureVisible(find.text('My Data'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('My Division'));
+        await tester.tap(find.text('My Data'));
         await tester.pumpAndSettle();
+        expect(find.text('Cash Checking'), findsOneWidget);
         await tester.ensureVisible(find.text('Maintenance Tracker').last);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Maintenance Tracker').last);
         await tester.pumpAndSettle();
-
-        expect(find.text('My Division • Maintenance Tracker'), findsOneWidget);
-        expect(find.text('Thenpandian Group - Maintenance Complaint Tracker'),
-            findsOneWidget);
-        // Combined Overview tab (no standalone Zonal & Contacts or Site Master tabs)
-        expect(find.text('Overview'), findsOneWidget);
-        expect(find.text('Site View'), findsWidgets);
         expect(find.text('Complaint Log'), findsOneWidget);
+        expect(find.text('Site View'), findsOneWidget);
+        expect(find.text('Overview'), findsOneWidget);
+        await tester.ensureVisible(find.text('Overview'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Overview'));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('My Data • Maintenance Tracker • Overview'),
+          findsOneWidget,
+        );
+        // No top GSheet details line or horizontal ChoiceChip bar
+        expect(
+          find.text('Thenpandian Group - Maintenance Complaint Tracker'),
+          findsNothing,
+        );
+        expect(find.textContaining('Live GSheet'), findsNothing);
         expect(find.text('Zonal & Contacts'), findsNothing);
         expect(find.text('Site Master'), findsNothing);
         expect(find.text('Tamil Nadu'), findsWidgets);
@@ -744,11 +755,44 @@ void main() {
         expect(find.text('Site Contact Mapping (1)'), findsOneWidget);
         expect(find.text('Mr. Murugan'), findsNothing);
 
-        // Open Complaint Log -> Log new complaint -> verify immediate update
+        // Open Complaint Log from Drawer -> Log new complaint -> verify immediate update
+        await tester.tap(find.byTooltip('Open Menu'));
+        await tester.pumpAndSettle();
+        final logDrawerScroll = find.descendant(
+          of: find.byType(Drawer),
+          matching: find.byType(Scrollable),
+        ).first;
+        await tester.scrollUntilVisible(
+          find.text('My Data'),
+          100,
+          scrollable: logDrawerScroll,
+        );
+        await tester.ensureVisible(find.text('My Data'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('My Data'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Maintenance Tracker').last,
+          100,
+          scrollable: logDrawerScroll,
+        );
+        await tester.ensureVisible(find.text('Maintenance Tracker').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Maintenance Tracker').last);
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Complaint Log'),
+          100,
+          scrollable: logDrawerScroll,
+        );
         await tester.ensureVisible(find.text('Complaint Log'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Complaint Log'));
         await tester.pumpAndSettle();
+        expect(
+          find.text('My Data • Maintenance Tracker • Complaint Log'),
+          findsOneWidget,
+        );
         expect(find.text('TPM-0001'), findsOneWidget);
         expect(find.text('Nozzle A2 switch not working'), findsOneWidget);
 
@@ -765,32 +809,32 @@ void main() {
         expect(find.text('TPM-0002'), findsOneWidget);
         expect(find.text('Dispenser display dim at Avadi'), findsOneWidget);
 
-        // Admin opens Settings -> Site Master
+        // Admin opens Admin Menu -> Site Masters
         await tester.tap(find.byTooltip('Open Menu'));
         await tester.pumpAndSettle();
-        final settingsDrawerScroll = find.descendant(
+        final adminDrawerScroll = find.descendant(
           of: find.byType(Drawer),
           matching: find.byType(Scrollable),
         ).first;
         await tester.scrollUntilVisible(
-          find.text('Settings'),
+          find.text('Admin Menu'),
           100,
-          scrollable: settingsDrawerScroll,
+          scrollable: adminDrawerScroll,
         );
-        await tester.ensureVisible(find.text('Settings'));
+        await tester.ensureVisible(find.text('Admin Menu'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Settings'));
+        await tester.tap(find.text('Admin Menu'));
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
-          find.text('Site Master'),
+          find.text('Site Masters'),
           100,
-          scrollable: settingsDrawerScroll,
+          scrollable: adminDrawerScroll,
         );
-        await tester.ensureVisible(find.text('Site Master'));
+        await tester.ensureVisible(find.text('Site Masters'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Site Master'));
+        await tester.tap(find.text('Site Masters'));
         await tester.pumpAndSettle();
-        expect(find.text('Settings • Site Master'), findsOneWidget);
+        expect(find.text('Admin Menu • Site Masters'), findsOneWidget);
         expect(find.text('GSheet Dropdown Reference Lists'), findsOneWidget);
         expect(find.text('Avadi'), findsOneWidget);
       },
@@ -826,15 +870,17 @@ void main() {
           matching: find.byType(Scrollable),
         ).first;
         await tester.scrollUntilVisible(
-          find.text('My Division'),
+          find.text('My Data'),
           200,
           scrollable: drawerScroll,
         );
-        await tester.ensureVisible(find.text('My Division'));
+        await tester.ensureVisible(find.text('My Data'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('My Division'));
+        await tester.tap(find.text('My Data'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Maintenance Tracker').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Complaint Log'));
         await tester.pumpAndSettle();
 
         expect(find.text('Connect Maintenance Google Sheet'), findsOneWidget);
@@ -843,62 +889,29 @@ void main() {
     );
 
     testWidgets(
-      'Settings > Sites is Zonal-only (no Division toggle) and hidden for Division-only users',
+      'Settings shows ONLY Theme and Default Tab (no Sites or Site Masters)',
       (WidgetTester tester) async {
-        const zonalOnlyPerms = UserPermissions({
-          AppTab.maintenanceNotes: TabPermission.all,
-          AppTab.keepNotes: TabPermission.all,
-          AppTab.schedule: TabPermission.all,
-          AppTab.zonalComplaints: TabPermission.all,
-          AppTab.zonalCash: TabPermission.all,
-          AppTab.divisionComplaints: TabPermission.none,
-          AppTab.adminUsers: TabPermission.none,
-          AppTab.adminSites: TabPermission.none,
-        });
         final auth = _FakeAuthProvider(
-          isAdmin: false,
-          currentUserId: 'eng-1',
+          isAdmin: true,
+          currentUserId: 'admin-1',
           profile: const ProfileModel(
-            id: 'eng-1',
-            email: 'eng@test.com',
-            fullName: 'Murugan',
-            role: 'user',
-            permissions: zonalOnlyPerms,
+            id: 'admin-1',
+            email: 'admin@test.com',
+            fullName: 'Amarnath Guru G R',
+            role: 'admin',
           ),
         );
-        final zonal = ZonalProvider(
-          service: _FakeZonalService(
-            scopedSites: const [('eng-1', Site(id: 'MDU', name: 'Madurai Own'))],
-          ),
-        );
+        final zonal = ZonalProvider(service: _FakeZonalService());
         final division = DivisionProvider(
           service: _FakeDivisionMaintenanceService(),
-        );
-        final managedSites = ManagedSitesProvider(
-          service: _FakeManagedSitesService(
-            initialSites: const [
-              ManagedSite(
-                id: 'ms-eng',
-                userId: 'eng-1',
-                siteCode: 'MDU',
-                name: 'Madurai Own',
-                scheduleName: 'MADURAI OWN',
-                isZonal: true,
-              ),
-            ],
-          ),
-        );
-        final schedule = _FakeScheduleProvider(
-          initialSites: const ['OLD WASHERMANPET', 'REDHILLS', 'LEAVE'],
         );
 
         await tester.pumpWidget(
           _buildTestApp(
+            dashboardKey: const ValueKey('settings_two_tabs_dash'),
             auth: auth,
             zonal: zonal,
             division: division,
-            managedSites: managedSites,
-            schedule: schedule,
           ),
         );
         await tester.pumpAndSettle();
@@ -918,93 +931,12 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Settings'));
         await tester.pumpAndSettle();
-        await tester.scrollUntilVisible(
-          find.text('Sites'),
-          100,
-          scrollable: drawerScroll,
-        );
-        await tester.ensureVisible(find.text('Sites'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Sites'));
-        await tester.pumpAndSettle();
 
-        expect(find.text('Settings • Sites'), findsOneWidget);
-        expect(find.text('Madurai Own'), findsOneWidget);
-        expect(find.text('Zonal'), findsOneWidget);
-        expect(find.text('Division'), findsNothing);
-
-        // Open Add Site -> Schedule Sites dropdown excludes LEAVE and auto-fills RDH for REDHILLS
-        await tester.tap(find.text('Add Site'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byType(DropdownButtonFormField<String>));
-        await tester.pumpAndSettle();
-        final menuScroll = find.byType(Scrollable).last;
-        expect(
-          find.descendant(of: menuScroll, matching: find.text('LEAVE')),
-          findsNothing,
-        );
-        await tester.tap(
-          find.descendant(of: menuScroll, matching: find.text('REDHILLS')),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('RDH'), findsOneWidget);
-        await tester.tap(
-          find.descendant(
-            of: find.byType(AlertDialog),
-            matching: find.widgetWithText(FilledButton, 'Add Site'),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('REDHILLS'), findsOneWidget);
-
-        // Division-only user (without Zonal access) does NOT see Settings > Sites
-        const divisionOnlyPerms = UserPermissions({
-          AppTab.maintenanceNotes: TabPermission.all,
-          AppTab.keepNotes: TabPermission.all,
-          AppTab.schedule: TabPermission.all,
-          AppTab.zonalComplaints: TabPermission.none,
-          AppTab.zonalCash: TabPermission.none,
-          AppTab.divisionComplaints: TabPermission.all,
-          AppTab.adminUsers: TabPermission.none,
-          AppTab.adminSites: TabPermission.none,
-        });
-        await tester.pumpWidget(
-          _buildTestApp(
-            dashboardKey: const ValueKey('div_only_dash'),
-            auth: _FakeAuthProvider(
-              isAdmin: false,
-              currentUserId: 'div-user',
-              profile: const ProfileModel(
-                id: 'div-user',
-                email: 'div@test.com',
-                fullName: 'Division Engineer',
-                role: 'user',
-                permissions: divisionOnlyPerms,
-              ),
-            ),
-            zonal: zonal,
-            division: division,
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        await tester.tap(find.byTooltip('Open Menu'));
-        await tester.pumpAndSettle();
-        final drawerScroll2 = find.descendant(
-          of: find.byType(Drawer),
-          matching: find.byType(Scrollable),
-        ).first;
-        await tester.scrollUntilVisible(
-          find.text('Settings'),
-          200,
-          scrollable: drawerScroll2,
-        );
-        await tester.ensureVisible(find.text('Settings'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Settings'));
-        await tester.pumpAndSettle();
-        expect(find.text('Theme & Default Tab'), findsOneWidget);
+        expect(find.text('Theme'), findsOneWidget);
+        expect(find.text('Default Tab'), findsOneWidget);
         expect(find.text('Sites'), findsNothing);
+        expect(find.text('Site Master'), findsNothing);
+        expect(find.text('Site Masters'), findsNothing);
       },
     );
   });

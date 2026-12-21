@@ -45,13 +45,13 @@ extension AppTabMetadata on AppTab {
       case AppTab.zonalComplaints:
         return 'Zonal Complaints';
       case AppTab.zonalCash:
-        return 'Zonal Cash Checking';
+        return 'Cash Checking';
       case AppTab.divisionComplaints:
-        return 'My Division';
+        return 'Maintenance Tracker';
       case AppTab.adminUsers:
-        return 'Admin • Users';
+        return 'Users';
       case AppTab.adminSites:
-        return 'Admin • Sites';
+        return 'Site Masters';
     }
   }
 
@@ -64,9 +64,8 @@ extension AppTabMetadata on AppTab {
         return 'Schedule';
       case AppTab.zonalComplaints:
       case AppTab.zonalCash:
-        return 'My Zonal';
       case AppTab.divisionComplaints:
-        return 'My Division';
+        return 'My Data';
       case AppTab.adminUsers:
       case AppTab.adminSites:
         return 'Admin Menu';
@@ -182,8 +181,7 @@ class TabPermission {
 
 /// Full tab permission map across every module in the application.
 class UserPermissions {
-  /// Tabs shown in Admin Menu > Users permission matrix (`Admin • Sites` moved
-  /// to per-user `Settings > Sites` so every user configures their own sites).
+  /// Tabs shown in Admin Menu > Users permission matrix (every module except Settings).
   static const List<AppTab> configurableTabs = [
     AppTab.maintenanceNotes,
     AppTab.keepNotes,
@@ -191,13 +189,12 @@ class UserPermissions {
     AppTab.zonalCash,
     AppTab.divisionComplaints,
     AppTab.adminUsers,
+    AppTab.adminSites,
   ];
 
-  static bool canManageZonalSites(bool Function(AppTab) canView) =>
-      canView(AppTab.zonalCash);
+  static bool canManageZonalSites(bool Function(AppTab) canView) => false;
 
-  static bool canAccessSettingsSites(bool Function(AppTab) canView) =>
-      canManageZonalSites(canView);
+  static bool canAccessSettingsSites(bool Function(AppTab) canView) => false;
 
   final Map<AppTab, TabPermission> _permissions;
 

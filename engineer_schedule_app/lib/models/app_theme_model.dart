@@ -163,7 +163,10 @@ enum DefaultOpeningTabOption {
   zonalComplaints,
   zonalCash,
   divisionComplaints,
+  maintenanceSiteView,
+  maintenanceOverview,
   adminUsers,
+  adminSiteMasters,
   settingsSites,
 }
 
@@ -186,8 +189,14 @@ extension DefaultOpeningTabMetadata on DefaultOpeningTabOption {
         return 'zonal_cash';
       case DefaultOpeningTabOption.divisionComplaints:
         return 'division_complaints';
+      case DefaultOpeningTabOption.maintenanceSiteView:
+        return 'maintenance_site_view';
+      case DefaultOpeningTabOption.maintenanceOverview:
+        return 'maintenance_overview';
       case DefaultOpeningTabOption.adminUsers:
         return 'admin_users';
+      case DefaultOpeningTabOption.adminSiteMasters:
+        return 'admin_site_masters';
       case DefaultOpeningTabOption.settingsSites:
         return 'settings_sites';
     }
@@ -206,15 +215,21 @@ extension DefaultOpeningTabMetadata on DefaultOpeningTabOption {
       case DefaultOpeningTabOption.scheduleAll:
         return 'Schedule • All Schedules';
       case DefaultOpeningTabOption.zonalComplaints:
-        return 'My Zonal • Complaints';
+        return 'My Data • Maintenance Tracker • Complaint Log';
       case DefaultOpeningTabOption.zonalCash:
-        return 'My Zonal • Cash Checking';
+        return 'My Data • Cash Checking';
       case DefaultOpeningTabOption.divisionComplaints:
-        return 'My Division • Complaints';
+        return 'My Data • Maintenance Tracker • Complaint Log';
+      case DefaultOpeningTabOption.maintenanceSiteView:
+        return 'My Data • Maintenance Tracker • Site View';
+      case DefaultOpeningTabOption.maintenanceOverview:
+        return 'My Data • Maintenance Tracker • Overview';
       case DefaultOpeningTabOption.adminUsers:
         return 'Admin Menu • Users';
+      case DefaultOpeningTabOption.adminSiteMasters:
+        return 'Admin Menu • Site Masters';
       case DefaultOpeningTabOption.settingsSites:
-        return 'Settings • Sites';
+        return 'Admin Menu • Site Masters';
     }
   }
 
@@ -233,27 +248,39 @@ extension DefaultOpeningTabMetadata on DefaultOpeningTabOption {
       case DefaultOpeningTabOption.zonalCash:
         return AppTab.zonalCash;
       case DefaultOpeningTabOption.divisionComplaints:
+      case DefaultOpeningTabOption.maintenanceSiteView:
+      case DefaultOpeningTabOption.maintenanceOverview:
         return AppTab.divisionComplaints;
       case DefaultOpeningTabOption.adminUsers:
         return AppTab.adminUsers;
+      case DefaultOpeningTabOption.adminSiteMasters:
+        return AppTab.adminSites;
       case DefaultOpeningTabOption.settingsSites:
         return null;
     }
   }
 
   bool isPermitted(bool Function(AppTab) canView) {
-    if (this == DefaultOpeningTabOption.zonalComplaints) {
+    if (this == DefaultOpeningTabOption.zonalComplaints ||
+        this == DefaultOpeningTabOption.settingsSites) {
       return false;
-    }
-    if (this == DefaultOpeningTabOption.settingsSites) {
-      return UserPermissions.canAccessSettingsSites(canView);
     }
     final tab = requiredPermissionTab;
     return tab == null || canView(tab);
   }
 
-  IconData get icon =>
-      requiredPermissionTab?.icon ?? Icons.location_city_rounded;
+  IconData get icon {
+    switch (this) {
+      case DefaultOpeningTabOption.maintenanceSiteView:
+        return Icons.manage_search_rounded;
+      case DefaultOpeningTabOption.maintenanceOverview:
+        return Icons.dashboard_outlined;
+      case DefaultOpeningTabOption.adminSiteMasters:
+        return Icons.table_chart_outlined;
+      default:
+        return requiredPermissionTab?.icon ?? Icons.location_city_rounded;
+    }
+  }
 
   static DefaultOpeningTabOption fromKey(String? raw) {
     if (raw == null || raw.trim().isEmpty) {
@@ -263,8 +290,8 @@ extension DefaultOpeningTabMetadata on DefaultOpeningTabOption {
     if (norm == 'zonal_complaints') {
       return DefaultOpeningTabOption.divisionComplaints;
     }
-    if (norm == 'admin_sites') {
-      return DefaultOpeningTabOption.settingsSites;
+    if (norm == 'admin_sites' || norm == 'settings_sites') {
+      return DefaultOpeningTabOption.adminSiteMasters;
     }
     for (final opt in DefaultOpeningTabOption.values) {
       if (opt.key == norm) return opt;

@@ -509,18 +509,18 @@ void main() {
         expect(find.text('ADMINISTRATOR'), findsNothing);
         expect(find.text('FIELD ENGINEER'), findsNothing);
 
-        // Both users display the 6 configurable permission tabs (Sites moved to Settings, Zonal Complaints removed)
+        // Both users display all 7 configurable permission tabs (everything except Settings)
         expect(find.text('Maintenance Notes'), findsNWidgets(2));
         expect(find.text('Keep Notes'), findsNWidgets(2));
-        expect(find.text('Admin • Sites'), findsNothing);
+        expect(find.text('Site Masters'), findsNWidgets(2));
         expect(find.text('Zonal Complaints'), findsNothing);
-        expect(find.text('View'), findsNWidgets(12));
-        expect(find.text('Edit'), findsNWidgets(12));
-        expect(find.text('Delete'), findsNWidgets(12));
+        expect(find.text('View'), findsNWidgets(14));
+        expect(find.text('Edit'), findsNWidgets(14));
+        expect(find.text('Delete'), findsNWidgets(14));
 
         // Scroll down to Nandakumar R's permission rows inside ListView
         final scrollable = find.byType(Scrollable).first;
-        final maintEditFinder = find.text('Edit').at(6);
+        final maintEditFinder = find.text('Edit').at(7);
         await tester.scrollUntilVisible(
           maintEditFinder,
           150,
@@ -531,8 +531,8 @@ void main() {
         await tester.tap(maintEditFinder);
         await tester.pumpAndSettle();
 
-        // Grant View & Edit on Nandakumar's My Division tab (index 4 on 2nd user = 6 + 4 = 10)
-        final divViewFinder = find.text('Edit').at(10);
+        // Grant View & Edit on Nandakumar's Maintenance Tracker tab (index 4 on 2nd user = 7 + 4 = 11)
+        final divViewFinder = find.text('Edit').at(11);
         await tester.scrollUntilVisible(
           divViewFinder,
           150,
@@ -618,23 +618,28 @@ void main() {
         expect(find.text('Notes • Maintenance Notes'), findsOneWidget);
         expect(find.text('Add Note'), findsNothing);
 
-        // Open Drawer -> only Notes & My Division appear; Schedule/My Zonal/Admin Menu hidden
+        // Open Drawer -> only Notes & My Data appear; Schedule/Cash Checking/Admin Menu hidden
         await tester.tap(find.byTooltip('Open Menu'));
         await tester.pumpAndSettle();
 
         expect(find.text('Notes'), findsOneWidget);
-        expect(find.text('My Division'), findsOneWidget);
+        expect(find.text('My Data'), findsOneWidget);
         expect(find.text('Schedule'), findsNothing);
-        expect(find.text('My Zonal'), findsNothing);
         expect(find.text('Admin Menu'), findsNothing);
 
-        // Navigate to My Division -> View-only hides Log Complaint button
-        await tester.tap(find.text('My Division'));
+        // Navigate to My Data -> Maintenance Tracker -> Complaint Log (View-only hides Log Complaint button)
+        await tester.tap(find.text('My Data'));
         await tester.pumpAndSettle();
+        expect(find.text('Cash Checking'), findsNothing);
         await tester.tap(find.text('Maintenance Tracker').last);
         await tester.pumpAndSettle();
+        await tester.tap(find.text('Complaint Log'));
+        await tester.pumpAndSettle();
 
-        expect(find.text('My Division • Maintenance Tracker'), findsOneWidget);
+        expect(
+          find.text('My Data • Maintenance Tracker • Complaint Log'),
+          findsOneWidget,
+        );
         expect(find.text('Log Complaint'), findsNothing);
       },
     );

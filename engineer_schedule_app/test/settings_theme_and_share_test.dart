@@ -462,7 +462,7 @@ void main() {
         // Starts on Schedule • Weekly View instead of Notes because Default Opening Tab is set to schedule_weekly
         expect(find.text('Schedule • Weekly View'), findsOneWidget);
 
-        // Open Drawer -> Scroll to Settings -> expand -> tap Theme & Default Tab
+        // Open Drawer -> Scroll to Settings -> expand -> tap Theme
         await tester.tap(find.byTooltip('Open Menu'));
         await tester.pumpAndSettle();
 
@@ -480,17 +480,18 @@ void main() {
         await tester.tap(find.text('Settings'));
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
-          find.text('Theme & Default Tab'),
+          find.text('Theme'),
           100,
           scrollable: drawerScrollable,
         );
-        await tester.ensureVisible(find.text('Theme & Default Tab'));
+        await tester.ensureVisible(find.text('Theme'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Theme & Default Tab'));
+        await tester.tap(find.text('Theme'));
         await tester.pumpAndSettle();
 
-        expect(find.text('Settings • Theme & Startup'), findsOneWidget);
+        expect(find.text('Settings • Theme'), findsOneWidget);
         expect(find.text('App Theme & Schedule Share Format'), findsOneWidget);
+        expect(find.text('Default Opening Tab'), findsNothing);
         expect(find.text('Forest Emerald'), findsOneWidget);
         expect(find.text('Ocean Cobalt'), findsOneWidget);
         expect(find.text('Royal Indigo'), findsOneWidget);
@@ -506,14 +507,36 @@ void main() {
         expect(AppColors.primary, AppThemePresets.indigo.primary);
         expect(fakeService.lastSavedTheme, 'indigo');
 
-        // Scroll to Default Opening Tab section & select Notes • Keep Notes
-        final settingsScroll = find.byType(Scrollable).first;
+        // Open Drawer -> Settings -> Default Tab & select Notes • Keep Notes
+        await tester.tap(find.byTooltip('Open Menu'));
+        await tester.pumpAndSettle();
+        final drawerScrollable2 = find.descendant(
+          of: find.byType(Drawer),
+          matching: find.byType(Scrollable),
+        ).first;
         await tester.scrollUntilVisible(
-          find.text('Default Opening Tab'),
+          find.text('Settings'),
           200,
-          scrollable: settingsScroll,
+          scrollable: drawerScrollable2,
         );
+        await tester.ensureVisible(find.text('Settings'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Settings'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.text('Default Tab'),
+          100,
+          scrollable: drawerScrollable2,
+        );
+        await tester.ensureVisible(find.text('Default Tab'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Default Tab'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Settings • Default Tab'), findsOneWidget);
+        expect(find.text('App Theme & Schedule Share Format'), findsNothing);
         expect(find.text('Default Opening Tab'), findsOneWidget);
+        final settingsScroll = find.byType(Scrollable).first;
         await tester.scrollUntilVisible(
           find.text('Notes • Keep Notes'),
           200,
@@ -589,28 +612,24 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Settings'));
         await tester.pumpAndSettle();
-        // Restricted user has neither Zonal nor Division access, so Sites is hidden
+        // Settings has only Theme and Default Tab (no Sites or Site Masters)
         expect(find.text('Sites'), findsNothing);
-        await tester.ensureVisible(find.text('Theme & Default Tab'));
+        expect(find.text('Site Masters'), findsNothing);
+        await tester.ensureVisible(find.text('Default Tab'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Theme & Default Tab'));
-        await tester.pumpAndSettle();
-
-        final settingsScroll = find.byType(Scrollable).first;
-        await tester.scrollUntilVisible(
-          find.text('Notes • Maintenance Notes'),
-          200,
-          scrollable: settingsScroll,
-        );
-        await tester.ensureVisible(find.text('Notes • Maintenance Notes'));
+        await tester.tap(find.text('Default Tab'));
         await tester.pumpAndSettle();
 
         expect(find.text('Notes • Maintenance Notes'), findsOneWidget);
         expect(find.text('Notes • Keep Notes'), findsOneWidget);
         expect(find.text('Settings • Sites'), findsNothing);
         expect(find.text('Schedule • Weekly View'), findsNothing);
-        expect(find.text('My Division • Complaints'), findsNothing);
+        expect(
+          find.text('My Data • Maintenance Tracker • Complaint Log'),
+          findsNothing,
+        );
         expect(find.text('Admin Menu • Users'), findsNothing);
+        expect(find.text('Admin Menu • Site Masters'), findsNothing);
       },
     );
   });

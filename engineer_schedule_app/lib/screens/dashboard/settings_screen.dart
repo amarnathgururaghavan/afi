@@ -6,10 +6,19 @@ import '../../providers/auth_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../utils/constants.dart';
 
+/// Sub-tabs shown inside the Settings menu.
+enum SettingsTabSection { theme, defaultTab }
+
 /// Settings view allowing each user to choose among 5 coordinated App Theme &
-/// Weekly Schedule Share Image formats, and select their Default Opening Tab.
+/// Weekly Schedule Share Image formats (`Theme` tab), and select their Default
+/// Opening Tab (`Default Tab`).
 class SettingsScreen extends StatelessWidget {
-  const SettingsScreen({super.key});
+  final SettingsTabSection section;
+
+  const SettingsScreen({
+    super.key,
+    this.section = SettingsTabSection.theme,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -27,8 +36,9 @@ class SettingsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
-          // ── Section 1: 5 Theme Sets + Schedule Share Formats ─────────────
-          Container(
+          if (section == SettingsTabSection.theme)
+            // ── Theme Tab: 5 Theme Sets + Schedule Share Formats ───────────
+            Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: Colors.white,
@@ -135,12 +145,10 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ],
             ),
-          ),
-
-          const SizedBox(height: 16),
-
-          // ── Section 2: Default Opening Tab Selection ─────────────────────
-          Container(
+          )
+          else
+            // ── Default Tab: Default Opening Tab Selection ─────────────────
+            Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: Colors.white,

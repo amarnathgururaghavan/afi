@@ -3,24 +3,24 @@ import 'package:flutter/foundation.dart';
 import '../models/division_tracker_models.dart';
 import '../services/division_maintenance_service.dart';
 
-/// Sub-tabs for the My Division Maintenance Complaint Tracker.
+/// Sub-tabs for the My Data > Maintenance Tracker.
 /// Region, Divisions, and Division Contacts are combined in [overview].
-/// Site Master lives under `Settings > Site Master` (Admin-only).
+/// Site Masters lives under `Admin Menu > Site Masters`.
 enum DivisionTrackerSection {
-  overview,
-  siteView,
   complaintLog,
+  siteView,
+  overview,
 }
 
 extension DivisionTrackerSectionLabel on DivisionTrackerSection {
   String get label {
     switch (this) {
-      case DivisionTrackerSection.overview:
-        return 'Overview';
-      case DivisionTrackerSection.siteView:
-        return 'Site View';
       case DivisionTrackerSection.complaintLog:
         return 'Complaint Log';
+      case DivisionTrackerSection.siteView:
+        return 'Site View';
+      case DivisionTrackerSection.overview:
+        return 'Overview';
     }
   }
 }
@@ -46,7 +46,7 @@ class DivisionProvider extends ChangeNotifier {
   String _spreadsheetUrl = DivisionMaintenanceService.defaultSpreadsheetUrl;
   String? _error;
 
-  DivisionTrackerSection _activeSection = DivisionTrackerSection.overview;
+  DivisionTrackerSection _activeSection = DivisionTrackerSection.complaintLog;
 
   // Divisions section state
   String _selectedDivisionRegion = 'ALL';
@@ -447,10 +447,15 @@ class DivisionProvider extends ChangeNotifier {
   }
 
   // Navigation & filter actions mirroring Google Sheet macros in Code.gs
-  void setActiveSection(DivisionTrackerSection section) {
+  void setActiveSection(
+    DivisionTrackerSection section, {
+    bool notify = true,
+  }) {
     if (_activeSection == section) return;
     _activeSection = section;
-    notifyListeners();
+    if (notify) {
+      notifyListeners();
+    }
   }
 
   void openRegion(String region) {

@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/division_tracker_models.dart';
+import '../models/user_permissions_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/division_provider.dart';
 import '../utils/constants.dart';
 import 'division_complaint_dialogs.dart';
 
-/// Admin-only Google Sheet "Site Master" view hosted under `Settings > Site Master`.
+/// Google Sheet "Site Masters" view hosted under `Admin Menu > Site Masters`.
 /// Displays dropdown reference lists and the full searchable/filterable Site Master list.
 class MaintenanceSiteMasterView extends StatefulWidget {
   final ValueChanged<String>? onOpenSiteView;
@@ -51,12 +52,12 @@ class _MaintenanceSiteMasterViewState extends State<MaintenanceSiteMasterView> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    if (!auth.isAdmin) {
+    if (!auth.canView(AppTab.adminSites)) {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(24),
           child: Text(
-            'Site Master is available to administrators only.',
+            'Site Masters is not enabled for your account.',
             style: TextStyle(color: AppColors.textSecondary, fontSize: 14),
             textAlign: TextAlign.center,
           ),
@@ -85,15 +86,16 @@ class _MaintenanceSiteMasterViewState extends State<MaintenanceSiteMasterView> {
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: () => showConnectGSheetDialog(context, division),
-                    icon: const Icon(Icons.link_rounded, size: 18),
-                    label: const Text('Connect Apps Script URL'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.primary,
-                      foregroundColor: Colors.white,
+                  if (auth.isAdmin)
+                    FilledButton.icon(
+                      onPressed: () => showConnectGSheetDialog(context, division),
+                      icon: const Icon(Icons.link_rounded, size: 18),
+                      label: const Text('Connect Apps Script URL'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -173,7 +175,7 @@ class _MaintenanceSiteMasterViewState extends State<MaintenanceSiteMasterView> {
                     style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
                   ),
                   subtitle: const Text(
-                    'Live reference lists synced from Site Master sheet',
+                    'Dropdown reference lists for sites and complaints',
                     style: TextStyle(fontSize: 11.5),
                   ),
                   childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
