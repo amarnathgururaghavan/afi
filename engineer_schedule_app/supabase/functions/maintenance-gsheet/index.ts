@@ -43,6 +43,148 @@ function hasTabPermission(
   return canDelete;
 }
 
+function normalizeAllowedDivisions(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const clean = String(item ?? "").trim();
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+function isDivisionAllowed(
+  role: string,
+  allowedDivisions: string[],
+  division: string,
+): boolean {
+  if (role === "admin") return true;
+  const target = String(division ?? "").trim();
+  if (!target) return false;
+  return allowedDivisions.includes(target);
+}
+
+function filterSnapshotByDivisions(
+  rawData: unknown,
+  role: string,
+  allowedDivisions: string[],
+): unknown {
+  if (role === "admin" || !rawData || typeof rawData !== "object") {
+    return rawData;
+  }
+  const data = rawData as Record<string, unknown>;
+  const allowedSet = new Set(allowedDivisions);
+
+  const asArr = (v: unknown): Array<Record<string, unknown>> =>
+    Array.isArray(v)
+      ? v.filter((x): x is Record<string, unknown> =>
+          Boolean(x) && typeof x === "object"
+        )
+      : [];
+
+  const sites = asArr(data["sites"]).filter((s) =>
+    allowedSet.has(String(s["division"] ?? "").trim())
+  );
+  const divisions = asArr(data["divisions"]).filter((d) =>
+    allowedSet.has(String(d["division"] ?? "").trim())
+  );
+
+  const allowedRegions = new Set<string>();
+  for (const s of sites) {
+    const r = String(s["region"] ?? "").trim();
+    if (r) allowedRegions.add(r);
+  }
+  for (const d of divisions) {
+    const r = String(d["region"] ?? "").trim();
+    if (r) allowedRegions.add(r);
+  }
+
+  const regions = asArr(data["regions"]).filter((r) =>
+    allowedRegions.has(String(r["region"] ?? "").trim())
+  );
+  const kaRotation = asArr(data["kaRotation"]).filter((k) =>
+    allowedSet.has(String(k["division"] ?? "").trim())
+  );
+  const complaints = asArr(data["complaints"]).filter((c) =>
+    allowedSet.has(String(c["division"] ?? "").trim())
+  );
+  const divisionLeads = asArr(data["divisionLeads"]).filter((l) =>
+    allowedSet.has(String(l["division"] ?? "").trim())
+  );
+  const siteContactMatrix = asArr(data["siteContactMatrix"]).filter((m) =>
+    allowedSet.has(String(m["division"] ?? "").trim())
+  );
+
+  const rawDropdowns =
+    data["dropdowns"] && typeof data["dropdowns"] === "object"
+      ? (data["dropdowns"] as Record<string, unknown>)
+      : {};
+  const dropdowns: Record<string, unknown> = {
+    ...rawDropdowns,
+    divisions: allowedDivisions,
+    regions: Array.from(allowedRegions),
+  };
+
+  const hasDivision8 = allowedSet.has("Division 8");
+
+  return {
+    ...data,
+    tgNote: hasDivision8 ? data["tgNote"] ?? "" : "",
+    sites,
+    dropdowns,
+    regions,
+    divisions,
+    kaRotation,
+    divisionLeads,
+    siteContactMatrix,
+    complaints,
+  };
+}
+
+function findSiteDivision(
+  dashboardData: unknown,
+  siteName: string,
+): string | null {
+  if (!dashboardData || typeof dashboardData !== "object") return null;
+  const target = siteName.trim().toLowerCase();
+  if (!target) return null;
+  const sites = (dashboardData as Record<string, unknown>)["sites"];
+  if (!Array.isArray(sites)) return null;
+  for (const item of sites) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as Record<string, unknown>;
+    if (String(row["site"] ?? "").trim().toLowerCase() === target) {
+      return String(row["division"] ?? "").trim();
+    }
+  }
+  return null;
+}
+
+function findComplaintDivision(
+  dashboardData: unknown,
+  complaintId: string,
+  rowNum?: number,
+): string | null {
+  if (!dashboardData || typeof dashboardData !== "object") return null;
+  const list = (dashboardData as Record<string, unknown>)["complaints"];
+  if (!Array.isArray(list)) return null;
+  const idTarget = complaintId.trim().toLowerCase();
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const c = item as Record<string, unknown>;
+    const cId = String(c["id"] ?? "").trim().toLowerCase();
+    const cRow = Number(c["row"] ?? 0);
+    if ((idTarget && cId === idTarget) || (rowNum && rowNum > 0 && cRow === rowNum)) {
+      return String(c["division"] ?? "").trim();
+    }
+  }
+  return null;
+}
+
 function isValidAppsScriptUrl(raw: string): boolean {
   try {
     const u = new URL(raw.trim());
@@ -183,7 +325,7 @@ Deno.serve(async (req: Request) => {
     const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
     const { data: profile, error: profErr } = await supabaseAdmin
       .from("profiles")
-      .select("role, permissions")
+      .select("role, permissions, allowed_divisions")
       .eq("id", user.id)
       .single();
 
@@ -193,6 +335,9 @@ Deno.serve(async (req: Request) => {
 
     const role = String(profile.role ?? "user");
     const permissions = profile.permissions as Record<string, unknown> | null;
+    const allowedDivisions = normalizeAllowedDivisions(
+      (profile as Record<string, unknown>)["allowed_divisions"],
+    );
 
     let body: Record<string, unknown> = {};
     if (req.method === "POST") {
@@ -296,7 +441,10 @@ Deno.serve(async (req: Request) => {
         });
       }
       const result = await callAppsScript(webappUrl, "GET", "dashboard");
-      return jsonResponse(result);
+      return jsonResponse({
+        ok: true,
+        data: filterSnapshotByDivisions(result.data, role, allowedDivisions),
+      });
     }
 
     if (action === "addComplaint" || action === "updateComplaint") {
@@ -314,6 +462,49 @@ Deno.serve(async (req: Request) => {
           error: "Google Sheet Apps Script Web App is not connected yet.",
         });
       }
+
+      if (role !== "admin") {
+        if (allowedDivisions.length === 0) {
+          return jsonResponse(
+            { ok: false, error: "No divisions are assigned to your account." },
+            403,
+          );
+        }
+        const snapshot = await callAppsScript(webappUrl, "GET", "dashboard");
+        if (action === "addComplaint") {
+          const siteName = String(payload["site"] ?? "").trim();
+          const targetDivision = findSiteDivision(snapshot.data, siteName);
+          if (!targetDivision || !isDivisionAllowed(role, allowedDivisions, targetDivision)) {
+            return jsonResponse(
+              { ok: false, error: "You do not have access to add complaints in this division." },
+              403,
+            );
+          }
+        } else {
+          const complaintId = String(payload["id"] ?? "").trim();
+          const rowNum = payload["row"] !== undefined ? Number(payload["row"]) : undefined;
+          const existingDivision = findComplaintDivision(snapshot.data, complaintId, rowNum);
+          if (!existingDivision || !isDivisionAllowed(role, allowedDivisions, existingDivision)) {
+            return jsonResponse(
+              { ok: false, error: "You do not have access to edit complaints in this division." },
+              403,
+            );
+          }
+          if (payload["site"] !== undefined) {
+            const nextSite = String(payload["site"] ?? "").trim();
+            if (nextSite) {
+              const nextDivision = findSiteDivision(snapshot.data, nextSite);
+              if (!nextDivision || !isDivisionAllowed(role, allowedDivisions, nextDivision)) {
+                return jsonResponse(
+                  { ok: false, error: "You cannot move a complaint to an unassigned division." },
+                  403,
+                );
+              }
+            }
+          }
+        }
+      }
+
       const result = await callAppsScript(webappUrl, "POST", action, payload);
       return jsonResponse(result);
     }
@@ -333,6 +524,26 @@ Deno.serve(async (req: Request) => {
           error: "Google Sheet Apps Script Web App is not connected yet.",
         });
       }
+
+      if (role !== "admin") {
+        if (allowedDivisions.length === 0) {
+          return jsonResponse(
+            { ok: false, error: "No divisions are assigned to your account." },
+            403,
+          );
+        }
+        const snapshot = await callAppsScript(webappUrl, "GET", "dashboard");
+        const complaintId = String(payload["id"] ?? "").trim();
+        const rowNum = payload["row"] !== undefined ? Number(payload["row"]) : undefined;
+        const existingDivision = findComplaintDivision(snapshot.data, complaintId, rowNum);
+        if (!existingDivision || !isDivisionAllowed(role, allowedDivisions, existingDivision)) {
+          return jsonResponse(
+            { ok: false, error: "You do not have access to delete complaints in this division." },
+            403,
+          );
+        }
+      }
+
       const result = await callAppsScript(webappUrl, "POST", "deleteComplaint", payload);
       return jsonResponse(result);
     }

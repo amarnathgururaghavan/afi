@@ -39,7 +39,11 @@ class DivisionProvider extends ChangeNotifier {
   DivisionProvider({DivisionMaintenanceService? service})
       : _service = service ?? DivisionMaintenanceService();
 
+  TrackerSnapshot? _rawSnapshot;
   TrackerSnapshot? _snapshot;
+  bool _isAdmin = false;
+  List<String> _allowedDivisions = const [];
+  bool _scopeConfigured = false;
   bool _isLoading = false;
   bool _isSaving = false;
   bool _hasLoaded = false;
@@ -85,6 +89,10 @@ class DivisionProvider extends ChangeNotifier {
 
   // Getters
   TrackerSnapshot? get snapshot => _snapshot;
+  bool get isAdminScope => _isAdmin;
+  List<String> get allowedDivisions => _allowedDivisions;
+  bool get hasNoAssignedDivisions =>
+      _scopeConfigured && !_isAdmin && _allowedDivisions.isEmpty;
   bool get isLoading => _isLoading;
   bool get isSaving => _isSaving;
   bool get hasLoaded => _hasLoaded;
@@ -193,6 +201,59 @@ class DivisionProvider extends ChangeNotifier {
         TrackerStatusCounts.fromComplaints(filteredLogComplaints);
   }
 
+  bool canAccessDivision(String division) {
+    if (!_scopeConfigured || _isAdmin) return true;
+    final clean = division.trim();
+    if (clean.isEmpty) return false;
+    return _allowedDivisions.contains(clean);
+  }
+
+  /// Applies the authenticated user's division access scope.
+  /// Admins always see all 8 divisions; non-admin users only see [allowedDivisions].
+  void applyAccessScope({
+    required bool isAdmin,
+    required List<String> allowedDivisions,
+    bool notify = true,
+  }) {
+    final normalized = <String>[];
+    final seen = <String>{};
+    for (final raw in allowedDivisions) {
+      final clean = raw.trim();
+      if (clean.isNotEmpty && seen.add(clean)) normalized.add(clean);
+    }
+    normalized.sort();
+
+    final changed = !_scopeConfigured ||
+        _isAdmin != isAdmin ||
+        !listEquals(_allowedDivisions, normalized);
+    if (!changed) return;
+
+    _scopeConfigured = true;
+    _isAdmin = isAdmin;
+    _allowedDivisions = List.unmodifiable(normalized);
+    _recomputeScopedSnapshot();
+    if (notify) {
+      notifyListeners();
+    }
+  }
+
+  void _recomputeScopedSnapshot() {
+    final raw = _rawSnapshot;
+    if (raw == null) {
+      _snapshot = null;
+      _invalidateCaches();
+      return;
+    }
+    if (!_scopeConfigured || _isAdmin) {
+      _snapshot = raw;
+    } else if (_allowedDivisions.isEmpty) {
+      _snapshot = raw.filteredByDivisions(const []);
+    } else {
+      _snapshot = raw.filteredByDivisions(_allowedDivisions);
+    }
+    _invalidateCaches();
+  }
+
   void _invalidateCaches() {
     _cachedRegionSummaries = null;
     _cachedSiteViewComplaints = null;
@@ -218,17 +279,18 @@ class DivisionProvider extends ChangeNotifier {
             result.spreadsheetUrl!.isNotEmpty) {
           _spreadsheetUrl = result.spreadsheetUrl!;
         }
+        _rawSnapshot = null;
         _snapshot = null;
         _hasLoaded = false;
       } else {
         _needsSetup = false;
         _setupMessage = null;
-        _snapshot = result.snapshot;
-        if (_snapshot?.spreadsheetUrl.isNotEmpty == true) {
-          _spreadsheetUrl = _snapshot!.spreadsheetUrl;
+        _rawSnapshot = result.snapshot;
+        if (_rawSnapshot?.spreadsheetUrl.isNotEmpty == true) {
+          _spreadsheetUrl = _rawSnapshot!.spreadsheetUrl;
         }
         _hasLoaded = true;
-        _invalidateCaches();
+        _recomputeScopedSnapshot();
       }
       _error = null;
     } catch (e) {
@@ -256,17 +318,23 @@ class DivisionProvider extends ChangeNotifier {
   }
 
   Future<TrackerComplaint> addComplaint(Map<String, dynamic> payload) async {
+    final siteName = payload['site']?.toString().trim() ?? '';
+    final siteMeta = _snapshot?.findSiteByName(siteName) ??
+        _rawSnapshot?.findSiteByName(siteName);
+    if (siteMeta != null && !canAccessDivision(siteMeta.division)) {
+      throw Exception('You do not have access to add complaints in ${siteMeta.division}.');
+    }
     _isSaving = true;
     notifyListeners();
     try {
       final res = await _service.addComplaint(payload);
-      if (_snapshot != null) {
-        final nextList = [res.complaint, ..._snapshot!.complaints];
-        _snapshot = _snapshot!.copyWith(
+      if (_rawSnapshot != null) {
+        final nextList = [res.complaint, ..._rawSnapshot!.complaints];
+        _rawSnapshot = _rawSnapshot!.copyWith(
           complaints: nextList,
           nextId: res.nextId,
         );
-        _invalidateCaches();
+        _recomputeScopedSnapshot();
       }
       return res.complaint;
     } finally {
@@ -278,20 +346,30 @@ class DivisionProvider extends ChangeNotifier {
   Future<TrackerComplaint> updateComplaint(
     Map<String, dynamic> payload,
   ) async {
+    final targetId = payload['id']?.toString().trim() ?? '';
+    final existing = _rawSnapshot?.complaints.firstWhere(
+      (c) => c.id == targetId,
+      orElse: () => const TrackerComplaint(id: '', site: '', description: ''),
+    );
+    if (existing != null &&
+        existing.id.isNotEmpty &&
+        !canAccessDivision(existing.division)) {
+      throw Exception('You do not have access to edit complaints in ${existing.division}.');
+    }
     _isSaving = true;
     notifyListeners();
     try {
       final updated = await _service.updateComplaint(payload);
-      if (_snapshot != null) {
-        final list = List<TrackerComplaint>.from(_snapshot!.complaints);
+      if (_rawSnapshot != null) {
+        final list = List<TrackerComplaint>.from(_rawSnapshot!.complaints);
         final idx = list.indexWhere((c) => c.id == updated.id);
         if (idx != -1) {
           list[idx] = updated;
         } else {
           list.insert(0, updated);
         }
-        _snapshot = _snapshot!.copyWith(complaints: list);
-        _invalidateCaches();
+        _rawSnapshot = _rawSnapshot!.copyWith(complaints: list);
+        _recomputeScopedSnapshot();
       }
       return updated;
     } finally {
@@ -301,6 +379,9 @@ class DivisionProvider extends ChangeNotifier {
   }
 
   Future<void> deleteComplaint(TrackerComplaint complaint) async {
+    if (!canAccessDivision(complaint.division)) {
+      throw Exception('You do not have access to delete complaints in ${complaint.division}.');
+    }
     _isSaving = true;
     notifyListeners();
     try {
@@ -308,14 +389,14 @@ class DivisionProvider extends ChangeNotifier {
         id: complaint.id,
         row: complaint.row > 0 ? complaint.row : null,
       );
-      if (_snapshot != null) {
+      if (_rawSnapshot != null) {
         final remaining =
-            _snapshot!.complaints.where((c) => c.id != res.deletedId).toList();
-        _snapshot = _snapshot!.copyWith(
+            _rawSnapshot!.complaints.where((c) => c.id != res.deletedId).toList();
+        _rawSnapshot = _rawSnapshot!.copyWith(
           complaints: remaining,
           nextId: res.nextId,
         );
-        _invalidateCaches();
+        _recomputeScopedSnapshot();
       }
     } finally {
       _isSaving = false;
@@ -484,7 +565,11 @@ class DivisionProvider extends ChangeNotifier {
   }
 
   void reset() {
+    _rawSnapshot = null;
     _snapshot = null;
+    _isAdmin = false;
+    _allowedDivisions = const [];
+    _scopeConfigured = false;
     _isLoading = false;
     _isSaving = false;
     _hasLoaded = false;

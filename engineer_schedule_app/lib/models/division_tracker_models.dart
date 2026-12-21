@@ -1,6 +1,18 @@
 /// Models representing live Google Sheet data for
 /// "Thenpandian Group - Maintenance Complaint Tracker" inside My Division.
 
+/// Canonical list of all 8 maintenance divisions across TN, KA, and TG.
+const List<String> kAllMaintenanceDivisions = [
+  'Division 1',
+  'Division 2',
+  'Division 3',
+  'Division 4',
+  'Division 5',
+  'Division 6',
+  'Division 7',
+  'Division 8',
+];
+
 class TrackerSite {
   final String sNo;
   final String site;
@@ -665,5 +677,74 @@ class TrackerSnapshot {
       if (s.site.toLowerCase() == target) return s;
     }
     return null;
+  }
+
+  /// Returns a view of this snapshot restricted to [allowedDivisions].
+  TrackerSnapshot filteredByDivisions(Iterable<String> allowedDivisions) {
+    final allowedSet = allowedDivisions
+        .map((d) => d.trim())
+        .where((d) => d.isNotEmpty)
+        .toSet();
+    final filteredSites =
+        sites.where((s) => allowedSet.contains(s.division)).toList();
+    final filteredDivisionsMeta = divisionsMeta
+        .where((d) => allowedSet.contains(d.division))
+        .toList();
+
+    final allowedRegions = <String>{
+      for (final s in filteredSites)
+        if (s.region.isNotEmpty) s.region,
+      for (final d in filteredDivisionsMeta)
+        if (d.region.isNotEmpty) d.region,
+    };
+
+    final filteredRegionsMeta = regionsMeta
+        .where((r) => allowedRegions.contains(r.region))
+        .toList();
+    final filteredKaRotation = kaRotation
+        .where((k) => allowedSet.contains(k.division))
+        .toList();
+    final filteredLeads = divisionLeads
+        .where((l) => allowedSet.contains(l.division))
+        .toList();
+    final filteredMatrix = siteContactMatrix
+        .where((m) => allowedSet.contains(m.division))
+        .toList();
+    final filteredComplaints = complaints
+        .where((c) => allowedSet.contains(c.division))
+        .toList();
+
+    final orderedAllowedDivs = kAllMaintenanceDivisions
+        .where(allowedSet.contains)
+        .toList();
+    for (final d in allowedSet) {
+      if (!orderedAllowedDivs.contains(d)) orderedAllowedDivs.add(d);
+    }
+
+    return TrackerSnapshot(
+      spreadsheetTitle: spreadsheetTitle,
+      spreadsheetId: spreadsheetId,
+      spreadsheetUrl: spreadsheetUrl,
+      generatedAt: generatedAt,
+      nextId: nextId,
+      tgNote: allowedSet.contains('Division 8') ? tgNote : '',
+      sites: filteredSites,
+      dropdowns: TrackerDropdowns(
+        regions: allowedRegions.toList(),
+        divisions: orderedAllowedDivs,
+        statuses: dropdowns.statuses,
+        departments: dropdowns.departments,
+        priorities: dropdowns.priorities,
+        brands: dropdowns.brands,
+        attendedByList: dropdowns.attendedByList,
+      ),
+      regionsMeta: filteredRegionsMeta,
+      divisionsMeta: filteredDivisionsMeta,
+      kaRotation: filteredKaRotation,
+      zonalDirectory: zonalDirectory,
+      divisionLeads: filteredLeads,
+      siteContactMatrix: filteredMatrix,
+      complaints: filteredComplaints,
+    );
   }
 }

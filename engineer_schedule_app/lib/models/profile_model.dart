@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart';
+
+import 'division_tracker_models.dart';
 import 'user_permissions_model.dart';
 
 class ProfileModel {
@@ -6,6 +9,7 @@ class ProfileModel {
   final String fullName;
   final String role;
   final UserPermissions? permissions;
+  final List<String> allowedDivisions;
   final String? preferredTheme;
   final String? defaultOpeningTab;
   final DateTime? createdAt;
@@ -16,6 +20,7 @@ class ProfileModel {
     required this.fullName,
     required this.role,
     this.permissions,
+    this.allowedDivisions = const [],
     this.preferredTheme,
     this.defaultOpeningTab,
     this.createdAt,
@@ -32,6 +37,43 @@ class ProfileModel {
   bool canEdit(AppTab tab) => effectivePermissions.canEdit(tab);
   bool canDelete(AppTab tab) => effectivePermissions.canDelete(tab);
 
+  /// Whether this user can view/edit/delete records in [division].
+  /// Admins always have access to all 8 divisions.
+  bool canAccessDivision(String division) {
+    if (isAdmin) return true;
+    final clean = division.trim();
+    if (clean.isEmpty) return false;
+    return allowedDivisions.contains(clean);
+  }
+
+  /// Short summary badge label for User Management cards.
+  String get divisionAccessSummary {
+    if (isAdmin) return 'All ${kAllMaintenanceDivisions.length} Div';
+    if (allowedDivisions.isEmpty) return '0/${kAllMaintenanceDivisions.length} Div';
+    return '${allowedDivisions.length}/${kAllMaintenanceDivisions.length} Div';
+  }
+
+  static List<String> normalizeDivisions(dynamic raw) {
+    if (raw is! List) return const [];
+    final seen = <String>{};
+    final result = <String>[];
+    for (final item in raw) {
+      final clean = item?.toString().trim() ?? '';
+      if (clean.isNotEmpty && seen.add(clean)) {
+        result.add(clean);
+      }
+    }
+    result.sort((a, b) {
+      final ai = kAllMaintenanceDivisions.indexOf(a);
+      final bi = kAllMaintenanceDivisions.indexOf(b);
+      if (ai != -1 && bi != -1) return ai.compareTo(bi);
+      if (ai != -1) return -1;
+      if (bi != -1) return 1;
+      return a.compareTo(b);
+    });
+    return List.unmodifiable(result);
+  }
+
   /// Creates a [ProfileModel] from a Supabase JSON row.
   factory ProfileModel.fromJson(Map<String, dynamic> json) {
     final role = json['role'] as String? ?? 'user';
@@ -44,6 +86,7 @@ class ProfileModel {
       permissions: rawPerms is Map && rawPerms.isNotEmpty
           ? UserPermissions.fromJson(rawPerms, fallbackRole: role)
           : null,
+      allowedDivisions: normalizeDivisions(json['allowed_divisions']),
       preferredTheme: json['preferred_theme']?.toString(),
       defaultOpeningTab: json['default_opening_tab']?.toString(),
       createdAt: json['created_at'] != null
@@ -60,6 +103,7 @@ class ProfileModel {
       'full_name': fullName,
       'role': role,
       if (permissions != null) 'permissions': permissions!.toJson(),
+      'allowed_divisions': allowedDivisions,
       if (preferredTheme != null) 'preferred_theme': preferredTheme,
       if (defaultOpeningTab != null) 'default_opening_tab': defaultOpeningTab,
       if (createdAt != null) 'created_at': createdAt!.toIso8601String(),
@@ -73,6 +117,7 @@ class ProfileModel {
     String? fullName,
     String? role,
     UserPermissions? permissions,
+    List<String>? allowedDivisions,
     String? preferredTheme,
     String? defaultOpeningTab,
     DateTime? createdAt,
@@ -83,6 +128,9 @@ class ProfileModel {
       fullName: fullName ?? this.fullName,
       role: role ?? this.role,
       permissions: permissions ?? this.permissions,
+      allowedDivisions: allowedDivisions != null
+          ? normalizeDivisions(allowedDivisions)
+          : this.allowedDivisions,
       preferredTheme: preferredTheme ?? this.preferredTheme,
       defaultOpeningTab: defaultOpeningTab ?? this.defaultOpeningTab,
       createdAt: createdAt ?? this.createdAt,
@@ -98,6 +146,7 @@ class ProfileModel {
         other.fullName == fullName &&
         other.role == role &&
         other.permissions == permissions &&
+        listEquals(other.allowedDivisions, allowedDivisions) &&
         other.preferredTheme == preferredTheme &&
         other.defaultOpeningTab == defaultOpeningTab &&
         other.createdAt == createdAt;
@@ -111,6 +160,7 @@ class ProfileModel {
       fullName,
       role,
       permissions,
+      Object.hashAll(allowedDivisions),
       preferredTheme,
       defaultOpeningTab,
       createdAt,
@@ -120,7 +170,8 @@ class ProfileModel {
   @override
   String toString() {
     return 'ProfileModel(id: $id, email: $email, fullName: $fullName, '
-        'role: $role, preferredTheme: $preferredTheme, '
+        'role: $role, allowedDivisions: $allowedDivisions, '
+        'preferredTheme: $preferredTheme, '
         'defaultOpeningTab: $defaultOpeningTab, createdAt: $createdAt)';
   }
 }

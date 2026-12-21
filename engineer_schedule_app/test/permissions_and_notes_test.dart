@@ -461,6 +461,13 @@ void main() {
     testWidgets(
       'Admin Menu > Users displays user names without position tags and lets every user toggle View/Edit/Delete across all tabs',
       (WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1280, 1600);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
         final adminUser = ProfileModel(
           id: 'u1',
           email: 'admin@test.com',

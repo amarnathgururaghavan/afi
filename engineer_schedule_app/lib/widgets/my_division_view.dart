@@ -29,7 +29,14 @@ class _MyDivisionViewState extends State<MyDivisionView> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      Provider.of<DivisionProvider>(context, listen: false).initialize();
+      final auth = Provider.of<AuthProvider>(context, listen: false);
+      final division = Provider.of<DivisionProvider>(context, listen: false);
+      division.applyAccessScope(
+        isAdmin: auth.isAdmin,
+        allowedDivisions: auth.profile?.allowedDivisions ?? const [],
+        notify: false,
+      );
+      division.initialize();
     });
   }
 
@@ -103,19 +110,35 @@ class _MyDivisionViewState extends State<MyDivisionView> {
     final auth = context.watch<AuthProvider>();
     final canEdit = auth.canEdit(AppTab.divisionComplaints);
     final canDelete = auth.canDelete(AppTab.divisionComplaints);
+    final allowedDivisions = auth.profile?.allowedDivisions ?? const [];
+    final isAdmin = auth.isAdmin;
 
     return Consumer<DivisionProvider>(
       builder: (context, division, _) {
+        // Keep provider division scope synced with authenticated user profile
+        // without calling notifyListeners synchronously during build.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          division.applyAccessScope(
+            isAdmin: isAdmin,
+            allowedDivisions: allowedDivisions,
+          );
+        });
+
+        if (!isAdmin && allowedDivisions.isEmpty) {
+          return _buildNoDivisionsAssignedView();
+        }
+
         if (division.isLoading && division.snapshot == null) {
           return const Center(child: CircularProgressIndicator());
         }
 
         if (division.needsSetup && division.snapshot == null) {
-          return _buildNeedsSetupView(context, division, auth.isAdmin);
+          return _buildNeedsSetupView(context, division, isAdmin);
         }
 
         if (division.error != null && division.snapshot == null) {
-          return _buildErrorView(context, division, auth.isAdmin);
+          return _buildErrorView(context, division, isAdmin);
         }
 
         final snap = division.snapshot;
@@ -130,7 +153,7 @@ class _MyDivisionViewState extends State<MyDivisionView> {
               division: division,
               snap: snap,
               canEdit: canEdit,
-              isAdmin: auth.isAdmin,
+              isAdmin: isAdmin,
             ),
             Expanded(
               child: RefreshIndicator(
@@ -148,6 +171,61 @@ class _MyDivisionViewState extends State<MyDivisionView> {
           ],
         );
       },
+    );
+  }
+
+  Widget _buildNoDivisionsAssignedView() {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Card(
+          margin: const EdgeInsets.all(20),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: AppColors.silverLight),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.forestMint,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.lock_outline_rounded,
+                    size: 36,
+                    color: AppColors.primary,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'No Divisions Assigned',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.primaryDark,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Your account currently has no maintenance divisions assigned (Division 1–8). Contact an administrator to assign your division access.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: AppColors.textSecondary,
+                    height: 1.4,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1193,8 +1271,8 @@ class _MyDivisionViewState extends State<MyDivisionView> {
           for (final c in matching) ...[
             TrackerComplaintCard(
               complaint: c,
-              canEdit: canEdit,
-              canDelete: canDelete,
+              canEdit: canEdit && division.canAccessDivision(c.division),
+              canDelete: canDelete && division.canAccessDivision(c.division),
               onUpdate: () => showUpdateComplaintDialog(context, division, c),
               onDelete: () => _confirmDeleteComplaint(context, division, c),
             ),
@@ -1356,8 +1434,8 @@ class _MyDivisionViewState extends State<MyDivisionView> {
           for (final c in matching) ...[
             TrackerComplaintCard(
               complaint: c,
-              canEdit: canEdit,
-              canDelete: canDelete,
+              canEdit: canEdit && division.canAccessDivision(c.division),
+              canDelete: canDelete && division.canAccessDivision(c.division),
               onUpdate: () => showUpdateComplaintDialog(context, division, c),
               onDelete: () => _confirmDeleteComplaint(context, division, c),
             ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/division_tracker_models.dart';
 import '../models/profile_model.dart';
 import '../models/user_permissions_model.dart';
 import '../providers/auth_provider.dart';
@@ -145,12 +146,68 @@ class _UserManagementViewState extends State<UserManagementView> {
     }
   }
 
+  Future<void> _applyAllowedDivisions(
+    ProfileModel user,
+    List<String> nextDivisions, {
+    required String currentUserId,
+  }) async {
+    final normalized = ProfileModel.normalizeDivisions(nextDivisions);
+    final idx = _users.indexWhere((u) => u.id == user.id);
+    if (idx == -1) return;
+
+    final previous = _users[idx];
+    setState(() {
+      _savingUserIds.add(user.id);
+      _users = List<ProfileModel>.from(_users)
+        ..[idx] = user.copyWith(allowedDivisions: normalized);
+    });
+
+    try {
+      final saved = await _supabaseService.updateUserAllowedDivisions(
+        userId: user.id,
+        allowedDivisions: normalized,
+      );
+      if (!mounted) return;
+      final newIdx = _users.indexWhere((u) => u.id == user.id);
+      if (newIdx != -1) {
+        setState(() {
+          _users = List<ProfileModel>.from(_users)..[newIdx] = saved;
+        });
+      }
+      if (user.id == currentUserId) {
+        context.read<AuthProvider>().updateProfileLocally(saved);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final revertIdx = _users.indexWhere((u) => u.id == user.id);
+      if (revertIdx != -1) {
+        setState(() {
+          _users = List<ProfileModel>.from(_users)..[revertIdx] = previous;
+        });
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Failed to update divisions: ${e.toString().replaceAll('Exception: ', '')}',
+          ),
+          backgroundColor: AppColors.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _savingUserIds.remove(user.id));
+      }
+    }
+  }
+
   Future<void> _showAddUserDialog() async {
     final formKey = GlobalKey<FormState>();
     final nameController = TextEditingController();
     final emailController = TextEditingController();
     final passwordController = TextEditingController();
     UserPermissions draftPermissions = UserPermissions.standardDefault();
+    List<String> draftDivisions = [];
     bool obscurePassword = true;
     bool isSubmitting = false;
     String? dialogError;
@@ -383,6 +440,102 @@ class _UserManagementViewState extends State<UserManagementView> {
                       ),
                       const SizedBox(height: 16),
 
+                      // Maintenance Divisions Assignment (1..8)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Maintenance Divisions (1–8)',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                          if (!draftPermissions.canEdit(AppTab.adminUsers))
+                            Wrap(
+                              spacing: 6,
+                              children: [
+                                _PresetMiniChip(
+                                  label: 'All 8',
+                                  onTap: () => setModalState(() {
+                                    draftDivisions =
+                                        List<String>.from(kAllMaintenanceDivisions);
+                                  }),
+                                ),
+                                _PresetMiniChip(
+                                  label: 'Clear',
+                                  onTap: () => setModalState(() {
+                                    draftDivisions = [];
+                                  }),
+                                ),
+                              ],
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      if (draftPermissions.canEdit(AppTab.adminUsers))
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: AppColors.forestMint,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: AppColors.silverLight),
+                          ),
+                          child: Text(
+                            'Admin users automatically have access to all 8 divisions.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.primaryDark,
+                            ),
+                          ),
+                        )
+                      else
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceSilver,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppColors.silverLight),
+                          ),
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: kAllMaintenanceDivisions.map((div) {
+                              final selected = draftDivisions.contains(div);
+                              return FilterChip(
+                                label: Text(div),
+                                selected: selected,
+                                visualDensity: VisualDensity.compact,
+                                selectedColor: AppColors.primary,
+                                checkmarkColor: Colors.white,
+                                labelStyle: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: selected
+                                      ? Colors.white
+                                      : AppColors.textPrimary,
+                                ),
+                                onSelected: (on) {
+                                  setModalState(() {
+                                    final next =
+                                        List<String>.from(draftDivisions);
+                                    if (on) {
+                                      if (!next.contains(div)) next.add(div);
+                                    } else {
+                                      next.remove(div);
+                                    }
+                                    draftDivisions = next;
+                                  });
+                                },
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                      const SizedBox(height: 16),
+
                       if (dialogError != null) ...[
                         Container(
                           padding: const EdgeInsets.all(10),
@@ -432,13 +585,22 @@ class _UserManagementViewState extends State<UserManagementView> {
                                 final hasAdminTabs = draftPermissions
                                     .canEdit(AppTab.adminUsers);
                                 try {
-                                  await _supabaseService.adminCreateUser(
+                                  final createdUser =
+                                      await _supabaseService.adminCreateUser(
                                     email: emailController.text.trim(),
                                     password: passwordController.text,
                                     fullName: nameController.text.trim(),
                                     role: hasAdminTabs ? 'admin' : 'user',
                                     permissions: draftPermissions,
                                   );
+                                  if (!hasAdminTabs &&
+                                      draftDivisions.isNotEmpty) {
+                                    await _supabaseService
+                                        .updateUserAllowedDivisions(
+                                      userId: createdUser.id,
+                                      allowedDivisions: draftDivisions,
+                                    );
+                                  }
 
                                   final createdEmail =
                                       emailController.text.trim();
@@ -1166,6 +1328,37 @@ class _UserManagementViewState extends State<UserManagementView> {
                               ),
                             ),
                           ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: user.isAdmin ||
+                                      user.allowedDivisions.isNotEmpty
+                                  ? AppColors.surfaceSilver
+                                  : const Color(0xFFFEF3C7),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: user.isAdmin ||
+                                        user.allowedDivisions.isNotEmpty
+                                    ? AppColors.silverLight
+                                    : const Color(0xFFF59E0B),
+                              ),
+                            ),
+                            child: Text(
+                              user.divisionAccessSummary,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: user.isAdmin ||
+                                        user.allowedDivisions.isNotEmpty
+                                    ? AppColors.textSecondary
+                                    : const Color(0xFFB45309),
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ],
@@ -1313,6 +1506,124 @@ class _UserManagementViewState extends State<UserManagementView> {
                       ),
                     ),
                   ],
+                  const SizedBox(height: 12),
+                  const Divider(height: 1, color: AppColors.silverLight),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Maintenance Divisions (1–8)',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primaryDark,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                      if (!user.isAdmin && canEditUsers)
+                        Wrap(
+                          spacing: 6,
+                          children: [
+                            _PresetMiniChip(
+                              label: 'All 8',
+                              onTap: () => _applyAllowedDivisions(
+                                user,
+                                kAllMaintenanceDivisions,
+                                currentUserId: currentUserId,
+                              ),
+                            ),
+                            _PresetMiniChip(
+                              label: 'Clear',
+                              onTap: () => _applyAllowedDivisions(
+                                user,
+                                const [],
+                                currentUserId: currentUserId,
+                              ),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (user.isAdmin)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.forestMint,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: AppColors.silverLight),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.verified_user_outlined,
+                            size: 15,
+                            color: AppColors.primaryDark,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'All 8 Divisions (Admin access)',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primaryDark,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: kAllMaintenanceDivisions.map((div) {
+                        final selected = user.allowedDivisions.contains(div);
+                        return FilterChip(
+                          label: Text(div),
+                          selected: selected,
+                          visualDensity: VisualDensity.compact,
+                          selectedColor: AppColors.primary,
+                          checkmarkColor: Colors.white,
+                          backgroundColor: Colors.white,
+                          side: BorderSide(
+                            color: selected
+                                ? AppColors.primary
+                                : AppColors.silverBorder,
+                          ),
+                          labelStyle: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight:
+                                selected ? FontWeight.w700 : FontWeight.w600,
+                            color: selected
+                                ? Colors.white
+                                : AppColors.textPrimary,
+                          ),
+                          onSelected: canEditUsers && !isSaving
+                              ? (on) {
+                                  final next = List<String>.from(
+                                    user.allowedDivisions,
+                                  );
+                                  if (on) {
+                                    if (!next.contains(div)) next.add(div);
+                                  } else {
+                                    next.remove(div);
+                                  }
+                                  _applyAllowedDivisions(
+                                    user,
+                                    next,
+                                    currentUserId: currentUserId,
+                                  );
+                                }
+                              : null,
+                        );
+                      }).toList(),
+                    ),
                 ],
               ),
             ),
