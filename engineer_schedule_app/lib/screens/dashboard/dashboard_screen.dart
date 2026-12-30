@@ -59,7 +59,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   int _notesSubTab = 0; // 0 = Maintenance Notes, 1 = Keep Notes
   ScheduleSubTab _scheduleSubTab = ScheduleSubTab.weekly;
   MyDataSubTab _myDataSubTab = MyDataSubTab.cashChecking;
-  int _adminSubTab = 0; // 0 = Users, 1 = Site Masters
+  int _adminSubTab = 0; // 0 = Users, 1 = Site Masters, 2 = EEPROM Tool (Admin Only)
+  int _eepromRefreshTick = 0;
   int _settingsSubTab = 0; // 0 = Theme, 1 = Default Tab
   bool _isSharing = false;
   bool _hasAppliedDefaultTab = false;
@@ -204,6 +205,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
           }
           return auth.canView(AppTab.divisionComplaints);
         case MainMenu.admin:
+          if (_adminSubTab == 2) {
+            return auth.isAdmin;
+          }
           if (_adminSubTab == 1) {
             return auth.canView(AppTab.adminSites);
           }
@@ -716,7 +720,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   }
                   break;
                 case MainMenu.admin:
-                  if (_adminSubTab == 1) {
+                  if (_adminSubTab == 2) {
+                    setState(() => _eepromRefreshTick++);
+                  } else if (_adminSubTab == 1) {
                     _readDivisionSafe()?.initialize(forceRefresh: true);
                   } else {
                     final sched = context.read<ScheduleProvider>();
@@ -802,6 +808,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ? 'Refresh Cash Checking'
             : 'Refresh Maintenance Tracker';
       case MainMenu.admin:
+        if (_adminSubTab == 2) return 'Refresh EEPROM Tool';
         return _adminSubTab == 1
             ? 'Refresh Site Masters'
             : 'Refresh Users';
@@ -843,6 +850,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     : DivisionTrackerSection.complaintLog);
         return 'My Data • Maintenance Tracker • ${section.label}';
       case MainMenu.admin:
+        if (_adminSubTab == 2) return 'Admin Menu • EEPROM Tool';
         return _adminSubTab == 1
             ? 'Admin Menu • Site Masters'
             : 'Admin Menu • Users';
@@ -936,6 +944,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
         );
 
       case MainMenu.admin:
+        if (_adminSubTab == 2) {
+          if (auth.isAdmin) {
+            return AdminMenuView(
+              initialTabIndex: 2,
+              eepromRefreshTick: _eepromRefreshTick,
+            );
+          }
+          return _buildRestrictedView(
+            Icons.lock_outline_rounded,
+            'Access Restricted',
+            'Only admins can access EEPROM Tool.',
+          );
+        }
         if (_adminSubTab == 1) {
           if (auth.canView(AppTab.adminSites)) {
             return AdminMenuView(
@@ -1037,7 +1058,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     final showAdminUsers = auth.canView(AppTab.adminUsers);
     final showAdminSites = auth.canView(AppTab.adminSites);
-    final showAdminGroup = showAdminUsers || showAdminSites;
+    final showAdminEeprom = auth.isAdmin;
+    final showAdminGroup = showAdminUsers || showAdminSites || showAdminEeprom;
     final activeTrackerSection =
         _readDivisionSafe()?.activeSection ?? DivisionTrackerSection.complaintLog;
 
@@ -1408,7 +1430,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     key: const ValueKey<String>('drawer_admin'),
                     icon: Icons.admin_panel_settings_rounded,
                     title: 'Admin Menu',
-                    subtitle: 'Users & Site Masters',
+                    subtitle: showAdminEeprom
+                        ? 'Users, Site Masters & EEPROM'
+                        : 'Users & Site Masters',
                     isAnyChildSelected: _mainMenu == MainMenu.admin,
                     children: [
                       if (showAdminUsers)
@@ -1438,6 +1462,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               _hasUserNavigated = true;
                               _mainMenu = MainMenu.admin;
                               _adminSubTab = 1;
+                            });
+                          },
+                        ),
+                      if (showAdminEeprom)
+                        _buildDrawerSubItem(
+                          icon: Icons.memory_rounded,
+                          title: 'EEPROM Tool',
+                          isSelected: _mainMenu == MainMenu.admin &&
+                              _adminSubTab == 2,
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            setState(() {
+                              _hasUserNavigated = true;
+                              _mainMenu = MainMenu.admin;
+                              _adminSubTab = 2;
                             });
                           },
                         ),
