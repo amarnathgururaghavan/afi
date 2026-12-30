@@ -10,6 +10,18 @@ class PickedEepromFile {
   const PickedEepromFile({required this.name, required this.content});
 }
 
+class EepromExportFile {
+  final Uint8List bytes;
+  final String fileName;
+  final String mimeType;
+
+  const EepromExportFile({
+    required this.bytes,
+    required this.fileName,
+    required this.mimeType,
+  });
+}
+
 Future<PickedEepromFile?> pickEepromTextFile() =>
     platform_helper.pickEepromTextFile();
 
@@ -18,8 +30,9 @@ Future<void> saveOrShareEepromFile({
   required String fileName,
   required String mimeType,
 }) =>
-    platform_helper.saveOrShareEepromFile(
-      bytes: bytes,
-      fileName: fileName,
-      mimeType: mimeType,
-    );
+    platform_helper.saveOrShareEepromFiles([
+      EepromExportFile(bytes: bytes, fileName: fileName, mimeType: mimeType),
+    ]);
+
+Future<void> saveOrShareEepromFiles(List<EepromExportFile> files) =>
+    platform_helper.saveOrShareEepromFiles(files);

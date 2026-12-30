@@ -421,6 +421,7 @@ class _EepromToolViewState extends State<EepromToolView> {
       _dlMsg = const _StatusMsg('Starting read job...', _MsgTone.info);
     });
     final warnings = <String>[];
+    final exported = <EepromExportFile>[];
     try {
       for (final chip in chips) {
         final created = await _service.queueReadJob(
@@ -452,15 +453,20 @@ class _EepromToolViewState extends State<EepromToolView> {
           format: 'txt',
           name: label,
         );
-        await saveOrShareEepromFile(
-          bytes: bytes,
-          fileName: '$label${eepromChipIndex(chip)}.txt',
-          mimeType: 'text/plain; charset=utf-8',
+        exported.add(
+          EepromExportFile(
+            bytes: bytes,
+            fileName: '$label${eepromChipIndex(chip)}.txt',
+            mimeType: 'text/plain',
+          ),
         );
         if (job.status != 'completed') {
           warnings
               .add('${eepromChipHex(chip)}: ${job.errorMessage ?? job.status}');
         }
+      }
+      if (exported.isNotEmpty) {
+        await saveOrShareEepromFiles(exported);
       }
       if (!mounted) return;
       setState(() {
