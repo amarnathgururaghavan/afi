@@ -169,10 +169,22 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        expect(find.text('Device'), findsOneWidget);
+        expect(find.text('Download'), findsOneWidget);
+        expect(find.text('Upload'), findsOneWidget);
+        expect(find.text('Cloud Dump History'), findsNothing);
+        expect(find.text('Probe Chips'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('Download'));
+        await tester.pumpAndSettle();
+        expect(find.text('Download Both'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('Upload'));
+        await tester.pumpAndSettle();
         expect(find.text('Upload 0x50'), findsOneWidget);
         expect(find.text('Upload 0x51'), findsOneWidget);
-        expect(find.text('Download Both'), findsOneWidget);
-        expect(find.text('backup • 0x51 (Read)'), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );

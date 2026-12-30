@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/auth_provider.dart';
@@ -19,7 +18,7 @@ class _StatusMsg {
   const _StatusMsg(this.text, this.tone);
 }
 
-/// Admin-only 24LC256 EEPROM online control view embedded under Admin Menu.
+/// Admin-only 24LC256 online control view with Device, Download, and Upload sub-tabs.
 class EepromToolView extends StatefulWidget {
   final EepromService? service;
   final bool enableAutoRefresh;
@@ -48,7 +47,6 @@ class _EepromToolViewState extends State<EepromToolView> {
 
   Timer? _pollTimer;
   List<EepromDevice> _devices = const [];
-  List<EepromDump> _dumps = const [];
   String? _selectedDeviceId;
   String? _activeJobId;
   bool _checkingSession = true;
@@ -68,7 +66,6 @@ class _EepromToolViewState extends State<EepromToolView> {
   _StatusMsg? _dlMsg;
   _StatusMsg? _status50;
   _StatusMsg? _status51;
-  _StatusMsg? _historyMsg;
 
   PickedEepromFile? _file50;
   PickedEepromFile? _file51;
@@ -81,7 +78,10 @@ class _EepromToolViewState extends State<EepromToolView> {
     });
     if (widget.enableAutoRefresh) {
       _pollTimer = Timer.periodic(const Duration(seconds: 6), (_) {
-        if (!_busy && _signedIn && mounted && context.read<AuthProvider>().isAdmin) {
+        if (!_busy &&
+            _signedIn &&
+            mounted &&
+            context.read<AuthProvider>().isAdmin) {
           _refreshStatus(silent: true);
         }
       });
@@ -140,7 +140,8 @@ class _EepromToolViewState extends State<EepromToolView> {
     }
     setState(() {
       _signingIn = true;
-      _authMsg = const _StatusMsg('Signing in to eeprom-tool...', _MsgTone.info);
+      _authMsg =
+          const _StatusMsg('Signing in to eeprom-tool...', _MsgTone.info);
     });
     try {
       await _service.signIn(email, pass);
@@ -165,14 +166,12 @@ class _EepromToolViewState extends State<EepromToolView> {
     setState(() {
       _signedIn = false;
       _devices = const [];
-      _dumps = const [];
       _selectedDeviceId = null;
       _activeJobId = null;
       _globalMsg = null;
       _dlMsg = null;
       _status50 = null;
       _status51 = null;
-      _historyMsg = null;
     });
   }
 
@@ -216,10 +215,10 @@ class _EepromToolViewState extends State<EepromToolView> {
       if (!mounted) return;
       setState(() {
         _devices = snap.devices;
-        _dumps = snap.dumps;
         if (_selectedDeviceId == null ||
             !snap.devices.any((d) => d.id == _selectedDeviceId)) {
-          _selectedDeviceId = snap.devices.isNotEmpty ? snap.devices.first.id : null;
+          _selectedDeviceId =
+              snap.devices.isNotEmpty ? snap.devices.first.id : null;
         }
         if (snap.devices.isEmpty) {
           _showAddDevice = true;
@@ -370,7 +369,9 @@ class _EepromToolViewState extends State<EepromToolView> {
       setState(() => _activeJobId = created.id);
       await _waitForJob(created.id, (_) {});
       if (!mounted) return;
-      setState(() => _globalMsg = const _StatusMsg('Probe complete.', _MsgTone.ok));
+      setState(
+        () => _globalMsg = const _StatusMsg('Probe complete.', _MsgTone.ok),
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _globalMsg = _StatusMsg('Probe failed: $e', _MsgTone.err));
@@ -398,14 +399,19 @@ class _EepromToolViewState extends State<EepromToolView> {
       await _refreshStatus(silent: true);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _globalMsg = _StatusMsg('Cancel failed: $e', _MsgTone.err));
+      setState(
+        () => _globalMsg = _StatusMsg('Cancel failed: $e', _MsgTone.err),
+      );
     }
   }
 
   Future<void> _downloadChips(List<int> chips) async {
     final dev = _selectedDevice;
     if (dev == null) {
-      setState(() => _dlMsg = const _StatusMsg('Register a device first.', _MsgTone.err));
+      setState(
+        () => _dlMsg =
+            const _StatusMsg('Register a device first.', _MsgTone.err),
+      );
       return;
     }
     final label = sanitizeEepromLabel(_dlNameCtrl.text);
@@ -452,7 +458,8 @@ class _EepromToolViewState extends State<EepromToolView> {
           mimeType: 'text/plain; charset=utf-8',
         );
         if (job.status != 'completed') {
-          warnings.add('${eepromChipHex(chip)}: ${job.errorMessage ?? job.status}');
+          warnings
+              .add('${eepromChipHex(chip)}: ${job.errorMessage ?? job.status}');
         }
       }
       if (!mounted) return;
@@ -464,8 +471,8 @@ class _EepromToolViewState extends State<EepromToolView> {
               )
             : _StatusMsg(
                 chips.length == 2
-                    ? 'Both files saved & archived to Cloud History (CRC32 verified).'
-                    : 'File saved & archived to Cloud History (CRC32 verified).',
+                    ? 'Both files downloaded (CRC32 verified).'
+                    : 'File downloaded (CRC32 verified).',
                 _MsgTone.ok,
               );
       });
@@ -549,10 +556,16 @@ class _EepromToolViewState extends State<EepromToolView> {
     setState(() {
       if (chip == 81) {
         _file51 = picked;
-        _status51 = _StatusMsg('Loaded pasted text (${pasted.length} chars)', _MsgTone.info);
+        _status51 = _StatusMsg(
+          'Loaded pasted text (${pasted.length} chars)',
+          _MsgTone.info,
+        );
       } else {
         _file50 = picked;
-        _status50 = _StatusMsg('Loaded pasted text (${pasted.length} chars)', _MsgTone.info);
+        _status50 = _StatusMsg(
+          'Loaded pasted text (${pasted.length} chars)',
+          _MsgTone.info,
+        );
       }
     });
   }
@@ -565,11 +578,18 @@ class _EepromToolViewState extends State<EepromToolView> {
     }
   }
 
-  Future<void> _uploadOne(EepromDevice dev, int chip, PickedEepromFile file) async {
+  Future<void> _uploadOne(
+    EepromDevice dev,
+    int chip,
+    PickedEepromFile file,
+  ) async {
     setState(() {
       _setChipStatus(
         chip,
-        _StatusMsg('Validating ${file.name} for ${eepromChipHex(chip)}...', _MsgTone.info),
+        _StatusMsg(
+          'Validating ${file.name} for ${eepromChipHex(chip)}...',
+          _MsgTone.info,
+        ),
       );
     });
     final parsed = parseEepromHexDump(file.content);
@@ -651,7 +671,10 @@ class _EepromToolViewState extends State<EepromToolView> {
   Future<void> _runUpload(List<int> chips) async {
     final dev = _selectedDevice;
     if (dev == null) {
-      setState(() => _globalMsg = const _StatusMsg('Register a device first.', _MsgTone.err));
+      setState(
+        () => _status50 =
+            const _StatusMsg('Register a device first.', _MsgTone.err),
+      );
       return;
     }
     final want50 = chips.contains(80);
@@ -660,15 +683,28 @@ class _EepromToolViewState extends State<EepromToolView> {
     final f51 = want51 ? _file51 : null;
 
     if (chips.length == 1 && want50 && f50 == null) {
-      setState(() => _status50 = const _StatusMsg('Choose a file for Chip 0x50 first.', _MsgTone.err));
+      setState(
+        () => _status50 = const _StatusMsg(
+          'Choose a file for Chip 0x50 first.',
+          _MsgTone.err,
+        ),
+      );
       return;
     }
     if (chips.length == 1 && want51 && f51 == null) {
-      setState(() => _status51 = const _StatusMsg('Choose a file for Chip 0x51 first.', _MsgTone.err));
+      setState(
+        () => _status51 = const _StatusMsg(
+          'Choose a file for Chip 0x51 first.',
+          _MsgTone.err,
+        ),
+      );
       return;
     }
     if (f50 == null && f51 == null) {
-      setState(() => _status50 = const _StatusMsg('Choose at least one file first.', _MsgTone.err));
+      setState(
+        () => _status50 =
+            const _StatusMsg('Choose at least one file first.', _MsgTone.err),
+      );
       return;
     }
 
@@ -712,7 +748,9 @@ class _EepromToolViewState extends State<EepromToolView> {
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _setChipStatus(activeChip, _StatusMsg('Error: $e', _MsgTone.err)));
+      setState(
+        () => _setChipStatus(activeChip, _StatusMsg('Error: $e', _MsgTone.err)),
+      );
     } finally {
       if (mounted) {
         setState(() {
@@ -725,116 +763,9 @@ class _EepromToolViewState extends State<EepromToolView> {
     }
   }
 
-  Future<void> _saveDump(EepromDump dump, String format) async {
-    try {
-      final label = sanitizeEepromLabel(dump.label);
-      final bytes = await _service.downloadDumpBytes(
-        dumpId: dump.id,
-        format: format,
-        name: label,
-      );
-      await saveOrShareEepromFile(
-        bytes: bytes,
-        fileName: '$label${eepromChipIndex(dump.chipAddr)}.$format',
-        mimeType: format == 'bin'
-            ? 'application/octet-stream'
-            : 'text/plain; charset=utf-8',
-      );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _historyMsg = _StatusMsg('Save failed: $e', _MsgTone.err));
-    }
-  }
-
-  Future<void> _verifyDump(EepromDump dump) async {
-    final dev = _selectedDevice;
-    if (dev == null) return;
-    setState(() {
-      _busy = true;
-      _historyMsg = _StatusMsg(
-        'Queueing verify for ${eepromChipHex(dump.chipAddr)} (${dump.label})...',
-        _MsgTone.info,
-      );
-    });
-    try {
-      final created = await _service.queueVerifyJob(
-        deviceId: dev.id,
-        dumpId: dump.id,
-        chipAddr: dump.chipAddr,
-      );
-      setState(() => _activeJobId = created.id);
-      final job = await _waitForJob(created.id, (j) {
-        final pct = ((j.progressBytes / kEepromSize) * 100).round();
-        setState(() {
-          _historyMsg = _StatusMsg(
-            'Verifying ${eepromChipHex(dump.chipAddr)}... $pct%',
-            _MsgTone.info,
-          );
-        });
-      });
-      if (!mounted) return;
-      setState(() {
-        _historyMsg = job.status == 'completed'
-            ? _StatusMsg(
-                'Verified OK: ${eepromChipHex(dump.chipAddr)} matches CRC32 ${job.resultCrc32 ?? dump.crc32}.',
-                _MsgTone.ok,
-              )
-            : _StatusMsg(
-                job.errorMessage ?? 'Verify ${job.status}.',
-                _MsgTone.err,
-              );
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _historyMsg = _StatusMsg('Verify failed: $e', _MsgTone.err));
-    } finally {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _activeJobId = null;
-        });
-        await _refreshStatus(silent: true);
-      }
-    }
-  }
-
-  Future<void> _deleteDump(EepromDump dump) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete Dump?'),
-        content: Text(
-          'Delete "${dump.label}" (${eepromChipHex(dump.chipAddr)}) from Cloud History?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    try {
-      await _service.deleteDump(dump.id);
-      if (!mounted) return;
-      setState(() => _historyMsg = const _StatusMsg('Deleted.', _MsgTone.info));
-      await _refreshStatus(silent: true);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _historyMsg = _StatusMsg('Delete failed: $e', _MsgTone.err));
-    }
-  }
-
   Widget _buildCard({required String title, required List<Widget> children}) {
     return Container(
       width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.surface,
@@ -911,7 +842,10 @@ class _EepromToolViewState extends State<EepromToolView> {
           children: [
             Text(
               k,
-              style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+              style: const TextStyle(
+                fontSize: 11,
+                color: AppColors.textSecondary,
+              ),
             ),
             const SizedBox(height: 2),
             Text(
@@ -930,7 +864,11 @@ class _EepromToolViewState extends State<EepromToolView> {
     );
   }
 
-  Widget _buildChipUploadBlock(int chip, PickedEepromFile? file, _StatusMsg? status) {
+  Widget _buildChipUploadBlock(
+    int chip,
+    PickedEepromFile? file,
+    _StatusMsg? status,
+  ) {
     final hex = eepromChipHex(chip);
     return Container(
       padding: const EdgeInsets.all(10),
@@ -981,6 +919,328 @@ class _EepromToolViewState extends State<EepromToolView> {
     );
   }
 
+  Widget _wrapTabScroll(Widget child) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final innerMaxW =
+            constraints.maxWidth > 760 ? 760.0 : constraints.maxWidth;
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(14),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: innerMaxW),
+              child: child,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildDeviceTab(EepromDevice? dev) {
+    return _wrapTabScroll(
+      _buildCard(
+        title: 'ESP8266 Device (24LC256 • 0x50 & 0x51)',
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: (dev?.online ?? false)
+                      ? AppColors.successLight
+                      : AppColors.errorLight,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  dev == null
+                      ? 'No Device'
+                      : (dev.online ? 'Online' : 'Offline'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: (dev?.online ?? false)
+                        ? AppColors.success
+                        : AppColors.error,
+                  ),
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: _loading ? null : () => _refreshStatus(),
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: const Text('Refresh'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _busy || dev == null ? null : _probeChips,
+                icon: const Icon(Icons.sensors_rounded, size: 16),
+                label: const Text('Probe Chips'),
+              ),
+              if (_activeJobId != null)
+                OutlinedButton.icon(
+                  onPressed: _cancelActiveJob,
+                  icon: const Icon(Icons.cancel_outlined, size: 16),
+                  label: const Text('Cancel Job'),
+                ),
+            ],
+          ),
+          if (_loading && _devices.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          if (dev != null) ...[
+            const SizedBox(height: 12),
+            if (_devices.length > 1) ...[
+              DropdownButtonFormField<String>(
+                initialValue: dev.id,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Active ESP8266',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: _devices
+                    .map(
+                      (d) => DropdownMenuItem<String>(
+                        value: d.id,
+                        child: Text(
+                          '${d.name} (${d.deviceKey})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (val) {
+                  if (val != null) {
+                    setState(() => _selectedDeviceId = val);
+                  }
+                },
+              ),
+              const SizedBox(height: 10),
+            ],
+            LayoutBuilder(
+              builder: (context, gridC) {
+                final tileW =
+                    gridC.maxWidth >= 320 ? (gridC.maxWidth - 8) / 2 : gridC.maxWidth;
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _buildMetaTile(
+                      'Connection',
+                      dev.online
+                          ? 'Online (${_formatAgo(dev.lastSeenAgoMs)})'
+                          : 'Offline (${_formatAgo(dev.lastSeenAgoMs)})',
+                      tileW,
+                    ),
+                    _buildMetaTile(
+                      'Chips Detected',
+                      '${dev.chip50Present ? '0x50 OK' : '0x50 missing'} / ${dev.chip51Present ? '0x51 OK' : '0x51 missing'}',
+                      tileW,
+                    ),
+                    _buildMetaTile(
+                      'Wi-Fi / LAN IP',
+                      '${dev.wifiRssi != null ? '${dev.wifiRssi} dBm' : '-'}${dev.localIp != null && dev.localIp!.isNotEmpty ? ' (${dev.localIp})' : ''}',
+                      tileW,
+                    ),
+                    _buildMetaTile(
+                      'Free Heap / FW',
+                      '${dev.freeHeap != null ? '${(dev.freeHeap! / 1024).round()} KB' : '-'}${dev.firmwareVersion != null && dev.firmwareVersion!.isNotEmpty ? ' / ${dev.firmwareVersion}' : ''}',
+                      tileW,
+                    ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton(
+                  onPressed: _busy ? null : _rotateToken,
+                  child: const Text('Rotate Device Token'),
+                ),
+                OutlinedButton(
+                  onPressed: () =>
+                      setState(() => _showAddDevice = !_showAddDevice),
+                  child: Text(
+                    _showAddDevice ? 'Hide Add Device' : '+ Add Device',
+                  ),
+                ),
+                OutlinedButton(
+                  onPressed: _busy ? null : _signOutEeprom,
+                  child: const Text('Disconnect EEPROM'),
+                ),
+              ],
+            ),
+          ],
+          if (_showAddDevice) ...[
+            const Divider(height: 22),
+            TextField(
+              controller: _newKeyCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Device key (letters, numbers, _ or -)',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _newNameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Friendly name',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 8),
+            FilledButton(
+              onPressed: _busy ? null : _createDevice,
+              child: const Text('Create Device & Token'),
+            ),
+          ],
+          if (_secretKey != null && _secretToken != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF7ED),
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+                border: Border.all(color: const Color(0xFFFDBA74)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Save now — shown only once:',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 6),
+                  SelectableText(
+                    'const char* DEVICE_KEY   = "$_secretKey";\nconst char* DEVICE_TOKEN = "$_secretToken";',
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11.5,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      OutlinedButton(
+                        onPressed: () {
+                          Clipboard.setData(
+                            ClipboardData(
+                              text:
+                                  'const char* DEVICE_KEY   = "$_secretKey";\nconst char* DEVICE_TOKEN = "$_secretToken";',
+                            ),
+                          );
+                          setState(
+                            () => _globalMsg = const _StatusMsg(
+                              'Copied DEVICE_KEY & DEVICE_TOKEN.',
+                              _MsgTone.ok,
+                            ),
+                          );
+                        },
+                        child: const Text('Copy Lines'),
+                      ),
+                      OutlinedButton(
+                        onPressed: () => setState(() {
+                          _secretKey = null;
+                          _secretToken = null;
+                        }),
+                        child: const Text('Done'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+          _buildStatusText(_globalMsg),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDownloadTab() {
+    final previewName = sanitizeEepromLabel(_dlNameCtrl.text);
+    return _wrapTabScroll(
+      _buildCard(
+        title: 'Download From EEPROM',
+        children: [
+          TextField(
+            controller: _dlNameCtrl,
+            decoration: const InputDecoration(
+              labelText: 'File name',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Will save as: ${previewName}1.txt & ${previewName}2.txt',
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: _busy ? null : () => _downloadChips([80, 81]),
+                icon: const Icon(Icons.download_rounded, size: 18),
+                label: const Text('Download Both'),
+              ),
+              OutlinedButton(
+                onPressed: _busy ? null : () => _downloadChips([80]),
+                child: const Text('0x50 only'),
+              ),
+              OutlinedButton(
+                onPressed: _busy ? null : () => _downloadChips([81]),
+                child: const Text('0x51 only'),
+              ),
+            ],
+          ),
+          if (_dlProgress != null) ...[
+            const SizedBox(height: 10),
+            LinearProgressIndicator(value: _dlProgress),
+          ],
+          _buildStatusText(_dlMsg),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildUploadTab() {
+    return _wrapTabScroll(
+      _buildCard(
+        title: 'Upload & Write To EEPROM',
+        children: [
+          _buildChipUploadBlock(80, _file50, _status50),
+          _buildChipUploadBlock(81, _file51, _status51),
+          FilledButton.icon(
+            onPressed: _busy ? null : () => _runUpload([80, 81]),
+            icon: const Icon(Icons.flash_on_rounded, size: 18),
+            label: const Text('Upload Both & Write'),
+          ),
+          if (_ulProgress != null) ...[
+            const SizedBox(height: 10),
+            LinearProgressIndicator(value: _ulProgress),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
@@ -988,7 +1248,7 @@ class _EepromToolViewState extends State<EepromToolView> {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(24),
-          child: Text('Access Restricted. Only admins can use EEPROM Tool.'),
+          child: Text('Access Restricted. Only admins can use 24LC.'),
         ),
       );
     }
@@ -1052,420 +1312,47 @@ class _EepromToolViewState extends State<EepromToolView> {
     }
 
     final dev = _selectedDevice;
-    final previewName = sanitizeEepromLabel(_dlNameCtrl.text);
 
-    return Container(
-      color: AppColors.background,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isWide = constraints.maxWidth >= 560;
-          final innerMaxW = constraints.maxWidth > 760 ? 760.0 : constraints.maxWidth;
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(14),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: innerMaxW),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // ── Device Card ──────────────────────────────────────────
-                    _buildCard(
-                      title: 'ESP8266 Device (24LC256 • 0x50 & 0x51)',
-                      children: [
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: (dev?.online ?? false)
-                                    ? AppColors.successLight
-                                    : AppColors.errorLight,
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                dev == null
-                                    ? 'No Device'
-                                    : (dev.online ? 'Online' : 'Offline'),
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: (dev?.online ?? false)
-                                      ? AppColors.success
-                                      : AppColors.error,
-                                ),
-                              ),
-                            ),
-                            OutlinedButton.icon(
-                              onPressed: _loading ? null : () => _refreshStatus(),
-                              icon: const Icon(Icons.refresh_rounded, size: 16),
-                              label: const Text('Refresh'),
-                            ),
-                            OutlinedButton.icon(
-                              onPressed: _busy || dev == null ? null : _probeChips,
-                              icon: const Icon(Icons.sensors_rounded, size: 16),
-                              label: const Text('Probe Chips'),
-                            ),
-                            if (_activeJobId != null)
-                              OutlinedButton.icon(
-                                onPressed: _cancelActiveJob,
-                                icon: const Icon(Icons.cancel_outlined, size: 16),
-                                label: const Text('Cancel Job'),
-                              ),
-                          ],
-                        ),
-                        if (_loading && _devices.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 16),
-                            child: Center(child: CircularProgressIndicator()),
-                          ),
-                        if (dev != null) ...[
-                          const SizedBox(height: 12),
-                          if (_devices.length > 1) ...[
-                            DropdownButtonFormField<String>(
-                              initialValue: dev.id,
-                              isExpanded: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Active ESP8266',
-                                border: OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                              items: _devices
-                                  .map(
-                                    (d) => DropdownMenuItem<String>(
-                                      value: d.id,
-                                      child: Text(
-                                        '${d.name} (${d.deviceKey})',
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: (val) {
-                                if (val != null) {
-                                  setState(() => _selectedDeviceId = val);
-                                }
-                              },
-                            ),
-                            const SizedBox(height: 10),
-                          ],
-                          LayoutBuilder(
-                            builder: (context, gridC) {
-                              final tileW = isWide || gridC.maxWidth >= 320
-                                  ? (gridC.maxWidth - 8) / 2
-                                  : gridC.maxWidth;
-                              return Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  _buildMetaTile(
-                                    'Connection',
-                                    dev.online
-                                        ? 'Online (${_formatAgo(dev.lastSeenAgoMs)})'
-                                        : 'Offline (${_formatAgo(dev.lastSeenAgoMs)})',
-                                    tileW,
-                                  ),
-                                  _buildMetaTile(
-                                    'Chips Detected',
-                                    '${dev.chip50Present ? '0x50 OK' : '0x50 missing'} / ${dev.chip51Present ? '0x51 OK' : '0x51 missing'}',
-                                    tileW,
-                                  ),
-                                  _buildMetaTile(
-                                    'Wi-Fi / LAN IP',
-                                    '${dev.wifiRssi != null ? '${dev.wifiRssi} dBm' : '-'}${dev.localIp != null && dev.localIp!.isNotEmpty ? ' (${dev.localIp})' : ''}',
-                                    tileW,
-                                  ),
-                                  _buildMetaTile(
-                                    'Free Heap / FW',
-                                    '${dev.freeHeap != null ? '${(dev.freeHeap! / 1024).round()} KB' : '-'}${dev.firmwareVersion != null && dev.firmwareVersion!.isNotEmpty ? ' / ${dev.firmwareVersion}' : ''}',
-                                    tileW,
-                                  ),
-                                ],
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              OutlinedButton(
-                                onPressed: _busy ? null : _rotateToken,
-                                child: const Text('Rotate Device Token'),
-                              ),
-                              OutlinedButton(
-                                onPressed: () => setState(
-                                  () => _showAddDevice = !_showAddDevice,
-                                ),
-                                child: Text(
-                                  _showAddDevice
-                                      ? 'Hide Add Device'
-                                      : '+ Add Device',
-                                ),
-                              ),
-                              OutlinedButton(
-                                onPressed: _busy ? null : _signOutEeprom,
-                                child: const Text('Disconnect EEPROM'),
-                              ),
-                            ],
-                          ),
-                        ],
-                        if (_showAddDevice) ...[
-                          const Divider(height: 22),
-                          TextField(
-                            controller: _newKeyCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Device key (letters, numbers, _ or -)',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          TextField(
-                            controller: _newNameCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Friendly name',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          FilledButton(
-                            onPressed: _busy ? null : _createDevice,
-                            child: const Text('Create Device & Token'),
-                          ),
-                        ],
-                        if (_secretKey != null && _secretToken != null) ...[
-                          const SizedBox(height: 12),
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFFF7ED),
-                              borderRadius: BorderRadius.circular(AppRadius.sm),
-                              border: Border.all(color: const Color(0xFFFDBA74)),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text(
-                                  'Save now — shown only once:',
-                                  style: TextStyle(fontWeight: FontWeight.w700),
-                                ),
-                                const SizedBox(height: 6),
-                                SelectableText(
-                                  'const char* DEVICE_KEY   = "$_secretKey";\nconst char* DEVICE_TOKEN = "$_secretToken";',
-                                  style: const TextStyle(
-                                    fontFamily: 'monospace',
-                                    fontSize: 11.5,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Wrap(
-                                  spacing: 8,
-                                  children: [
-                                    OutlinedButton(
-                                      onPressed: () {
-                                        Clipboard.setData(
-                                          ClipboardData(
-                                            text:
-                                                'const char* DEVICE_KEY   = "$_secretKey";\nconst char* DEVICE_TOKEN = "$_secretToken";',
-                                          ),
-                                        );
-                                        setState(() => _globalMsg = const _StatusMsg(
-                                              'Copied DEVICE_KEY & DEVICE_TOKEN.',
-                                              _MsgTone.ok,
-                                            ));
-                                      },
-                                      child: const Text('Copy Lines'),
-                                    ),
-                                    OutlinedButton(
-                                      onPressed: () => setState(() {
-                                        _secretKey = null;
-                                        _secretToken = null;
-                                      }),
-                                      child: const Text('Done'),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                        _buildStatusText(_globalMsg),
-                      ],
-                    ),
-
-                    // ── Download Card ────────────────────────────────────────
-                    _buildCard(
-                      title: 'Download From EEPROM',
-                      children: [
-                        TextField(
-                          controller: _dlNameCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'File name',
-                            border: OutlineInputBorder(),
-                            isDense: true,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Will save as: ${previewName}1.txt & ${previewName}2.txt',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            FilledButton.icon(
-                              onPressed:
-                                  _busy ? null : () => _downloadChips([80, 81]),
-                              icon: const Icon(Icons.download_rounded, size: 18),
-                              label: const Text('Download Both'),
-                            ),
-                            OutlinedButton(
-                              onPressed: _busy ? null : () => _downloadChips([80]),
-                              child: const Text('0x50 only'),
-                            ),
-                            OutlinedButton(
-                              onPressed: _busy ? null : () => _downloadChips([81]),
-                              child: const Text('0x51 only'),
-                            ),
-                          ],
-                        ),
-                        if (_dlProgress != null) ...[
-                          const SizedBox(height: 10),
-                          LinearProgressIndicator(value: _dlProgress),
-                        ],
-                        _buildStatusText(_dlMsg),
-                      ],
-                    ),
-
-                    // ── Upload Card ──────────────────────────────────────────
-                    _buildCard(
-                      title: 'Upload & Write To EEPROM',
-                      children: [
-                        _buildChipUploadBlock(80, _file50, _status50),
-                        _buildChipUploadBlock(81, _file51, _status51),
-                        FilledButton.icon(
-                          onPressed: _busy ? null : () => _runUpload([80, 81]),
-                          icon: const Icon(Icons.flash_on_rounded, size: 18),
-                          label: const Text('Upload Both & Write'),
-                        ),
-                        if (_ulProgress != null) ...[
-                          const SizedBox(height: 10),
-                          LinearProgressIndicator(value: _ulProgress),
-                        ],
-                      ],
-                    ),
-
-                    // ── Cloud History Card ───────────────────────────────────
-                    _buildCard(
-                      title: 'Cloud Dump History',
-                      children: [
-                        _buildStatusText(_historyMsg),
-                        if (_dumps.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 6),
-                            child: Text(
-                              'No saved dumps yet.',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                          )
-                        else
-                          ListView.separated(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            itemCount: _dumps.length,
-                            separatorBuilder: (_, __) => const SizedBox(height: 8),
-                            itemBuilder: (context, index) {
-                              final d = _dumps[index];
-                              final dateStr = d.createdAt != null
-                                  ? DateFormat('dd MMM yyyy, HH:mm')
-                                      .format(d.createdAt!)
-                                  : '';
-                              final dirLabel = d.direction == 'read_from_chip'
-                                  ? 'Read'
-                                  : 'Uploaded';
-                              return Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: AppColors.surfaceSilver,
-                                  borderRadius:
-                                      BorderRadius.circular(AppRadius.sm),
-                                  border:
-                                      Border.all(color: AppColors.silverLight),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '${d.label} • ${eepromChipHex(d.chipAddr)} ($dirLabel)',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      'CRC32: ${d.crc32} • ${d.byteLength} B${dateStr.isNotEmpty ? ' • $dateStr' : ''}',
-                                      style: const TextStyle(
-                                        fontSize: 11.5,
-                                        color: AppColors.textSecondary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Wrap(
-                                      spacing: 6,
-                                      runSpacing: 6,
-                                      children: [
-                                        OutlinedButton(
-                                          onPressed: () => _saveDump(d, 'txt'),
-                                          child: const Text('Save .txt'),
-                                        ),
-                                        OutlinedButton(
-                                          onPressed: () => _saveDump(d, 'bin'),
-                                          child: const Text('Save .bin'),
-                                        ),
-                                        OutlinedButton(
-                                          onPressed: _busy
-                                              ? null
-                                              : () => _verifyDump(d),
-                                          child: const Text('Verify on Chip'),
-                                        ),
-                                        OutlinedButton(
-                                          style: OutlinedButton.styleFrom(
-                                            foregroundColor: AppColors.error,
-                                          ),
-                                          onPressed: () => _deleteDump(d),
-                                          child: const Text('Delete'),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
+    return DefaultTabController(
+      length: 3,
+      child: Container(
+        color: AppColors.background,
+        child: Column(
+          children: [
+            Material(
+              color: AppColors.surface,
+              elevation: 0.5,
+              child: TabBar(
+                labelColor: AppColors.primary,
+                unselectedLabelColor: AppColors.textSecondary,
+                indicatorColor: AppColors.primary,
+                tabs: const [
+                  Tab(
+                    icon: Icon(Icons.developer_board_rounded, size: 18),
+                    text: 'Device',
+                  ),
+                  Tab(
+                    icon: Icon(Icons.download_rounded, size: 18),
+                    text: 'Download',
+                  ),
+                  Tab(
+                    icon: Icon(Icons.upload_rounded, size: 18),
+                    text: 'Upload',
+                  ),
+                ],
               ),
             ),
-          );
-        },
+            Expanded(
+              child: TabBarView(
+                children: [
+                  _buildDeviceTab(dev),
+                  _buildDownloadTab(),
+                  _buildUploadTab(),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

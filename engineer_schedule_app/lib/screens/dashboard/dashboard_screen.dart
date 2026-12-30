@@ -59,7 +59,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   int _notesSubTab = 0; // 0 = Maintenance Notes, 1 = Keep Notes
   ScheduleSubTab _scheduleSubTab = ScheduleSubTab.weekly;
   MyDataSubTab _myDataSubTab = MyDataSubTab.cashChecking;
-  int _adminSubTab = 0; // 0 = Users, 1 = Site Masters, 2 = EEPROM Tool (Admin Only)
+  int _adminSubTab = 0; // 0 = Users, 1 = Site Masters, 2 = 24LC (Admin Only)
   int _eepromRefreshTick = 0;
   int _settingsSubTab = 0; // 0 = Theme, 1 = Default Tab
   bool _isSharing = false;
@@ -808,7 +808,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ? 'Refresh Cash Checking'
             : 'Refresh Maintenance Tracker';
       case MainMenu.admin:
-        if (_adminSubTab == 2) return 'Refresh EEPROM Tool';
+        if (_adminSubTab == 2) return 'Refresh 24LC';
         return _adminSubTab == 1
             ? 'Refresh Site Masters'
             : 'Refresh Users';
@@ -850,7 +850,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     : DivisionTrackerSection.complaintLog);
         return 'My Data • Maintenance Tracker • ${section.label}';
       case MainMenu.admin:
-        if (_adminSubTab == 2) return 'Admin Menu • EEPROM Tool';
+        if (_adminSubTab == 2) return 'Admin Menu • 24LC';
         return _adminSubTab == 1
             ? 'Admin Menu • Site Masters'
             : 'Admin Menu • Users';
@@ -954,7 +954,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           return _buildRestrictedView(
             Icons.lock_outline_rounded,
             'Access Restricted',
-            'Only admins can access EEPROM Tool.',
+            'Only admins can access 24LC.',
           );
         }
         if (_adminSubTab == 1) {
@@ -1431,7 +1431,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     icon: Icons.admin_panel_settings_rounded,
                     title: 'Admin Menu',
                     subtitle: showAdminEeprom
-                        ? 'Users, Site Masters & EEPROM'
+                        ? 'Users, Site Masters & 24LC'
                         : 'Users & Site Masters',
                     isAnyChildSelected: _mainMenu == MainMenu.admin,
                     children: [
@@ -1468,7 +1468,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       if (showAdminEeprom)
                         _buildDrawerSubItem(
                           icon: Icons.memory_rounded,
-                          title: 'EEPROM Tool',
+                          title: '24LC',
                           isSelected: _mainMenu == MainMenu.admin &&
                               _adminSubTab == 2,
                           onTap: () {
